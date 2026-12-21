@@ -29,15 +29,23 @@ While a pull request waits to merge, other pull requests land on `develop`. It t
 4. `git status --porcelain` prints nothing. Otherwise report `State: blocked` and list the files. This skill never stashes.
 5. `gh auth status` succeeds. Otherwise report `State: blocked` with `Needs human: run gh auth login`.
 
+`list` mode checks only precondition 5.
+
 ## Steps
 
-1. **Find the stale pull requests.** A pull request is stale when `mergeable` is `CONFLICTING`, or when `develop` has changed, since the merge base, a file the pull request changes. In `list` mode, find them and stop:
+1. **Find the stale pull requests.** A pull request is stale when `mergeable` is `CONFLICTING`, or when `develop` has changed, since the merge base, a file the pull request changes. In `list` mode, find them and stop. The command prints one line per pull request and compares the file lists in the shell, where nothing cuts them short: a pull request's files are read page by page (the list holds only the first 100), and `develop`'s locally (the compare API stops at 300):
 
    ```bash
-   gh pr list --state open --base develop --limit 1000 --json number,title,author,headRefOid,mergeable,files \
-     --jq '.[] | {number, title, author: .author.login, head: .headRefOid, mergeable, files: [.files[].path]}'
-   # per pull request: commits behind, the merge base date, and the files develop changed since then
-   gh api repos/{owner}/{repo}/compare/<head>...develop --jq '{behind: .ahead_by, since: .merge_base_commit.commit.committer.date, files: [.files[].filename]}'
+   git fetch origin develop
+   gh pr list --state open --base develop --limit 1000 --json number,author,headRefOid,mergeable \
+     --jq '.[] | "\(.number)\t\(.author.login)\t\(.headRefOid)\t\(.mergeable)"' |
+   while IFS=$'\t' read -r n author head mergeable; do
+     read -r behind base since < <(gh api "repos/{owner}/{repo}/compare/$head...develop" </dev/null \
+       --jq '"\(.ahead_by) \(.merge_base_commit.sha) \(.merge_base_commit.commit.committer.date[0:10])"')
+     shared=$(comm -12 <(gh api --paginate "repos/{owner}/{repo}/pulls/$n/files" --jq '.[].filename' </dev/null | sort) \
+       <(git diff --name-only "$base" origin/develop | sort) | paste -s -d, -)
+     echo "#$n $author behind=$behind since=$since shared=${shared:-none} $mergeable"
+   done
    ```
 
    `UNKNOWN` means GitHub has not computed `mergeable` yet: run the list again. Report a table of number, author, commits behind, merge base date, shared files and conflict, oldest merge base first.
@@ -46,7 +54,7 @@ While a pull request waits to merge, other pull requests land on `develop`. It t
 
    ```bash
    gh pr view <n> --json number,author,headRefName,isCrossRepository,maintainerCanModify,mergeable,body
-   gh pr checks <n> --json name,bucket --jq '.[] | select(.bucket=="fail") | .name'
+   gh pr checks <n> --json name,workflow,bucket,link --jq '.[] | select(.bucket=="fail") | {name, workflow, link}'
    git fetch origin develop
    gh pr checkout <n>
    BASE=$(git merge-base HEAD origin/develop)
@@ -56,7 +64,7 @@ While a pull request waits to merge, other pull requests land on `develop`. It t
 
    When `author.login` is not the current user (`gh api user --jq .login`), say so: the push of `ak-dev-raise-pr` lands on the author's branch, and the author pulls before their next commit.
 
-3. **Audit the issue.** Run the *Freshness Audit* of `ak-dev-implement-issue`, with these changes:
+3. **Audit the issue.** Run the freshness audit (`ak-dev-sdlc`, `freshness-audit.md`) with these changes:
    - The window starts at the merge base (`git log -1 --format=%cI "$BASE"`), not at the issue's `createdAt`: the issue was checked when its work started.
    - The merge has not run yet, so `develop` is read at `origin/develop` (`git show origin/develop:<path>`), beside this pull request's diff (`git diff "$BASE" HEAD`).
    - This pull request is left out of the open pull requests the audit checks.
@@ -71,11 +79,17 @@ While a pull request waits to merge, other pull requests land on `develop`. It t
 
 5. **Fix what `develop` breaks.** A merge without conflicts can still break the pull request: `develop` renamed or removed a name it uses, changed a signature or a default, or added an abstract method to a class it extends.
    - Grep this pull request's files (`git diff --name-only "$BASE" HEAD`) for each name that the incoming diff (`git diff "$BASE" origin/develop`) removes or renames.
-   - Run the checks of rule 5 of `develop-sync.md` (`ak-dev-sdlc`), and the checks that failed in Step 2. A check that also fails on `develop` (`gh run list --branch develop --limit 5 --json workflowName,conclusion`) is not this pull request's: name it and leave it.
+   - Run the checks of rule 5 of `develop-sync.md` (`ak-dev-sdlc`), and the checks that failed in Step 2. A failing check is not this pull request's only when the newest `develop` run of its workflow fails in the same job with the same error: name it and leave it. A check that fails on both for different causes is this pull request's. Compare the failed lines of the two runs (this pull request's run id is in the `link` of Step 2):
+
+     ```bash
+     gh run list --branch develop --workflow "<workflow>" --limit 1 --json databaseId,conclusion
+     gh run view <run-id> --log-failed | grep -B 12 '##\[error\]' | head -n 60    # the lines before each failed step's error mark, each led by its job
+     ```
+
    - Fix each failure the merge caused, within what the issue asks. After three failed runs with the same cause, stop with `State: blocked` and include the output.
    - Commit the fixes with a Conventional Commits message that ends with the issue number, as in `fix(session): follow the renamed store API from develop (#492)`.
 
-6. **Name the next collisions.** The open pull requests the audit found on the same files conflict with this one once either merges, and the second to merge needs this skill. List them in the report.
+6. **Name the next collisions.** The other open pull requests that change a file this one changes conflict with this one once either merges, and the second to merge needs this skill. Find them with the open pull request commands of `freshness-audit.md` (`ak-dev-sdlc`) on this pull request's files, also when Step 3 was skipped, and list them in the report.
 
 ## Output
 
@@ -85,7 +99,7 @@ While a pull request waits to merge, other pull requests land on `develop`. It t
   Reconcile: PR #<n> by <author>, <n> commits behind since <merge base date>, <conflicting | merged cleanly>
   Conflicts: <file: how both intents were kept, comma separated; or none>
   Breakage fixed: <check or name: the fix; or none>
-  Not this PR's: <checks that also fail on develop; or none>
+  Not this PR's: <checks that fail on develop with the same error; or none>
   Next collisions: <#m, comma separated; or none>
   ```
 

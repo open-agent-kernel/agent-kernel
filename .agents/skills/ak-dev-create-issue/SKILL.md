@@ -75,13 +75,8 @@ Turn a request into a GitHub issue that the rest of the Open Agent Kernel (OAK) 
    - Size the work against the 3-point baseline: smaller, about the same, or how many times larger.
    - Weigh four factors and write one line for each under `Estimate`. **Complexity:** how hard the work is and how many parts move. **Uncertainty:** what is still unknown, and what waits on others. **Volume:** how much work there is even when it is simple; the same edit in 50 files scores above one edit. **Risk:** how likely the change breaks something else.
    - Size the work, not the person or the tool. Never convert points to hours or days. Never lower the points because AI tools make the work faster.
-   - Write `Story points: <n> (<size>)`. The number is a proposal; the team confirms or changes it when it plans the work.
-6. **Split work above 8 points.** One issue may be large, but never above 8 points.
-   - When the estimate is above 8, split the work into the fewest issues that each come to 8 points or less. Aim for pieces of 3 to 8 points. Do not cut the work into 1- or 2-point fragments unless a piece is naturally that small.
-   - Split by outcome, not by layer. Each piece delivers one result a user or caller can see, has its own `R` and `D` items, tests and docs, and can merge on its own. "Write the code", "write the tests" and "update the docs" as three issues is not a valid split.
-   - When no split brings every piece to 8 or less, unknowns remain. Put them under `Open questions` and ask the requester; with no person present, end with `State: blocked`.
-   - Create one parent issue of type `Epic`, with the title prefix `[EPIC] `. It holds `Summary`, `Problem`, `Out of scope`, `References` and the ordered list of its pieces. It has no estimate of its own: its size is the sum of its pieces. Specs, branches and pull requests run on the pieces, never on the Epic.
-   - Each piece is a normal issue from its own template (Steps 2 to 5), attached to the Epic as a sub-issue in Step 9. A piece that needs another piece first lists it under `Dependencies` (Step 7).
+   - Fill in the template's `Estimate` section. The number is a proposal; the team confirms or changes it when it plans the work.
+6. **Split work above 8 points.** One issue may be large, but never above 8 points. When the estimate is above 8, split the work into an Epic and its pieces by `epic.md`, beside this file.
 7. **Find the dependencies.** A dependency is work this issue cannot be finished without: code, an API, infrastructure or a decision that does not exist yet. Work that is only related goes under `References`, not here.
    - For each dependency, search the open issues as in Step 1. An open issue that covers it is linked as it is.
    - When no open issue covers it and the work belongs in this repository, draft an issue for it with Steps 2 to 7, so it gets its own kind, estimate, split and dependencies. It is created in the same pass as this issue. Work already drafted in the pass is linked, never drafted twice, and a loop of dependencies goes under `Open questions`.
@@ -132,26 +127,14 @@ Turn a request into a GitHub issue that the rest of the Open Agent Kernel (OAK) 
    - The Epic goes on the project without `Estimate` or `Size`.
    - When no linked project has both fields, skip the project calls and name that in the report.
    - When a project or link call fails, the issue stays as created. Name the failed call in the report.
-10. **Complete an existing issue.** Read it with `gh issue view <n> --json title,body,author,issueType,labels`. An Epic (`issueType.name` is `Epic`, or the title starts with `[EPIC] `) is never completed or estimated: list its pieces with `gh api repos/{owner}/{repo}/issues/<n>/sub_issues --jq '.[] | {number, state, title}'` and end as on a split (Output). Otherwise, map its text into the sections, add what is missing, and update it with `gh issue edit <n> --body-file <file>`, adding `--type <type>` when `issueType` is null and the second command of Step 9 lists the type. When `author.login` is not the current user (`gh api user --jq .login`), keep the original body at the end:
-
-    ```markdown
-    <details><summary>Original description</summary>
-
-    <the original body, unchanged>
-
-    </details>
-    ```
-
-    - With no estimate, or one that the changed items no longer fit, estimate again (Step 5) and set the project fields (Step 9).
-    - With an estimate above 8, propose the split of Step 6 and apply it only on the requester's word (`ak-dev-sdlc`, *Review Stops and Questions*, rule 5). The existing issue becomes the Epic, so its number, discussion and links stay: `--type Epic` (when the second command of Step 9 lists it), the `[EPIC] ` title prefix, the Epic's sections, and its former body in the `Original description` block above, whoever wrote it. Only the pieces are new issues.
-    - Add any missing dependency (Step 7).
+10. **Complete an existing issue** by `existing-issue.md`, beside this file.
 
 ## Output
 
 - Each issue's number, URL, story points and size; on a split, the Epic and its pieces in order.
 - The milestone or `standalone`, the dependencies linked, the path (`full` or `short`), the review-stop setting, and any label, type or project field that was skipped.
 - `Writes:` the issues created or edited (on a split, an Epic and its sub-issues; any new dependency issue), their project items with `Estimate` and `Size`, their milestone, and their sub-issue and blocked-by links.
-- The report ends with the handover block (`ak-dev-sdlc`, *Handover Block*), with `Stage: issue`. On a split, or for an Epic (Step 10), `Issue:` names the piece to start with: the first open one with no open blocker.
+- The report ends with the handover block (`ak-dev-sdlc`, *Handover Block*), with `Stage: issue`. On a split, or for an Epic (Step 10), `Issue:` names the piece that `epic.md`, *The Piece to Start With*, picks.
 
 ## Next
 
