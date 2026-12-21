@@ -300,9 +300,9 @@ for trace in Trace.get().fetch_traces(session_id="session-123"):
   through `SecretManager`, so they can also come from AWS SSM (`secret.provider.type: aws_ssm`).
 - CloudWatch reads `aws/spans` through Logs Insights, so the identity needs `logs:StartQuery`,
   `logs:GetQueryResults` and `logs:StopQuery` (`AWSXrayWriteOnlyAccess` does not grant them).
-- Full filter list and provider limits: [Traceability guide](https://kernel.yaala.ai/docs/advanced/traceability#fetching-spans-back).
+- Full filter list and provider limits: [Traceability guide](https://openagentkernel.ai/docs/advanced/traceability#fetching-spans-back).
 - End-to-end example (fetch a session's traces, grade them with Opik judges, store the scores in DynamoDB):
-  [`examples/aws-serverless/openai-langfuse-trace-evaluation`](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-serverless/openai-langfuse-trace-evaluation).
+  [`examples/aws-serverless/openai-langfuse-trace-evaluation`](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-serverless/openai-langfuse-trace-evaluation).
 
 ---
 
@@ -584,6 +584,7 @@ registry:
    - Start the app with `RESTAPI.run()` (no handlers: one process on the in-memory queue) or
      `IOHandler.run(handlers=[...])`. With `expose_agents: true`, `RESTAPI.run(handlers=[...])`,
      `RESTAPI.run()` on SQS/Kafka/NATS/Pub/Sub/Service Bus, and `AWSWebsocketAPI` with no queue refuse to start.
+     On AWS Lambda the request handler serves MCP through `LambdaProtocolHost` (stateless MCP; see `ak-cloud-deploy`, section G).
    - Split deployment (SQS/Kafka/NATS/Pub/Sub/Service Bus): the IO process must know the agents, since tools are
      built from the agent registry when it starts. Import the same agent modules in the IO process as in the
      agent runner, or share the registry (`registry.type: redis`, `valkey` or `dynamodb`) and start the runner
@@ -643,6 +644,7 @@ registry:
    - Start the app with `RESTAPI.run()` (no handlers: one process on the in-memory queue) or
      `IOHandler.run(handlers=[...])`. `RESTAPI.run(handlers=[...])`, `RESTAPI.run()` on
      SQS/Kafka/NATS/Pub/Sub/Service Bus, and `AWSWebsocketAPI` with no queue refuse to start with `a2a.enabled`.
+     On AWS Lambda the request handler serves A2A through `LambdaProtocolHost` (see `ak-cloud-deploy`, section G).
    - Split deployment (SQS/Kafka/NATS/Pub/Sub/Service Bus): the IO process must know the agents, since cards are
      built from the agent registry when it starts. Import the same agent modules in the IO process as in the
      agent runner, or share the registry (`registry.type: redis`, `valkey` or `dynamodb`) and start the runner
@@ -814,8 +816,8 @@ key. Every keyword is one of the framework's native run arguments and OAK merges
 call with the keys it owns written last. A native hook's callbacks run inside the OAK run,
 so `Session.current()` resolves in them (keep per-run state in the session's volatile cache, not on
 the hook instance, which is shared by concurrent runs). This works in any execution mode, including
-`rest_sync`; the streaming hook below is the framework-agnostic path for streamed runs
-(`execution.message_type: delta`) only.
+`rest`; the streaming hook below is the framework-agnostic path for streamed runs
+(a streaming `execution.mode`) only.
 
 ```python
 from agents import RunConfig, RunHooks
@@ -855,8 +857,8 @@ module.run_options(agent, options_for, max_turns=25, hooks=ProgressHooks())
 |-----------|------------------------------|------------|---------------|---------------------------------|
 | OpenAI Agents SDK | `Runner.run` / `run_streamed` | `max_turns` | `hooks=RunHooks()` | `starting_agent`, `input`, `session`, `context`, `conversation_id`, `previous_response_id`, `auto_previous_response_id` |
 | LangGraph | `ainvoke` / `astream_events` (`config` is deep-merged: `configurable.thread_id` stays the session id, `callbacks` lists concatenate) | `config["recursion_limit"]` | `config["callbacks"]` | `input`, `version`, `stream_mode`, `output_keys`, `print_mode`, `config.configurable.thread_id`, and any `RunnableConfig` key at the top level |
-| Google ADK | the per-run `App` (`plugins`), the per-run `Runner(...)` constructor (services) and `run_async` (`run_config`; copied with `streaming_mode=SSE` on a streamed run, `message_type: delta`) | `RunConfig(max_llm_calls=...)` | `plugins=[BasePlugin()]` | `agent`, `app`, `app_name`, `node`, `session_service`, `auto_create_session`, `user_id`, `session_id`, `new_message`, `state_delta`, `invocation_id`, `yield_user_message` |
-| Pydantic AI | `agent.run` / `run_stream_events` (`event_stream_handler` is dropped on a streamed run, `message_type: delta`, with one warning) | `UsageLimits(request_limit=...)` | `event_stream_handler` | `user_prompt`, `message_history`, `deps` |
+| Google ADK | the per-run `App` (`plugins`), the per-run `Runner(...)` constructor (services) and `run_async` (`run_config`; copied with `streaming_mode=SSE` on a streamed run) | `RunConfig(max_llm_calls=...)` | `plugins=[BasePlugin()]` | `agent`, `app`, `app_name`, `node`, `session_service`, `auto_create_session`, `user_id`, `session_id`, `new_message`, `state_delta`, `invocation_id`, `yield_user_message` |
+| Pydantic AI | `agent.run` / `run_stream_events` (`event_stream_handler` is dropped on a streamed run, with one warning) | `UsageLimits(request_limit=...)` | `event_stream_handler` | `user_prompt`, `message_history`, `deps` |
 | Microsoft Agent Framework | `agent.run` (including `stream=True`); model settings nest inside `options` | native function-invocation configuration on the client | native middleware on the agent or client | `messages`, `session`, `stream` |
 | CrewAI | the per-run `Crew(...)` constructor (`verbose=False` is an overridable default; agents resolve by `role`; `max_rpm` is a forwarded rate limit; `stream` is set by the runner) | `max_iter` on the native `Agent` (needs nothing from OAK) | `step_callback` / `task_callback` | `agents`, `tasks`, `memory`, `stream` |
 | smolagents | `agent.run` | `max_steps` | `step_callbacks` on the agent constructor (needs nothing from OAK) | `task`, `reset`, `additional_args`, `stream`, `return_full_result` |
@@ -865,7 +867,7 @@ module.run_options(agent, options_for, max_turns=25, hooks=ProgressHooks())
 Worked demos: `examples/cli/<framework>-run-options` for each of the eight frameworks, and
 `examples/cli/openai-dynamic-run-options` for options computed per run.
 
-**Streaming event hook (optional):** override `on_stream_event` on a `PostHook` to inspect or modify every event a streamed run produces while `execution.message_type: delta` is set (SSE under `execution.mode: rest_sync`, WebSocket chunks under `execution.mode: async`). Unlike `on_run` it sees the whole stream — message and reasoning text, tool call names, arguments and results, and the boundaries that pair them. Return the event to pass it on, a modified event of the same `type` to rewrite it, `None` to drop it, or a list to emit several events in its place (a list is emitted as-is and ends the chain for that event, so `return event` and `return [event]` differ). Raise `StreamHalt` to end the run: OAK closes any open boundary, emits one error chunk, and does not store the session. Only called when streaming; regular `on_run()` still handles the non-streaming path.
+**Streaming event hook (optional):** override `on_stream_event` on a `PostHook` to inspect or modify every event a streamed run produces while `execution.mode` streams (`rest_streaming` for SSE, `websocket_streaming` for WebSocket chunks). Unlike `on_run` it sees the whole stream — message and reasoning text, tool call names, arguments and results, and the boundaries that pair them. Return the event to pass it on, a modified event of the same `type` to rewrite it, `None` to drop it, or a list to emit several events in its place (a list is emitted as-is and ends the chain for that event, so `return event` and `return [event]` differ). Raise `StreamHalt` to end the run: OAK closes any open boundary, emits one error chunk, and does not store the session. Only called when streaming; regular `on_run()` still handles the non-streaming path.
 
 ```python
 class RedactingPostHook(DisclaimerPostHook):
@@ -1277,7 +1279,7 @@ schedule:
   # agents: [assistant]  # restrict the schedule tools to named agents; omitted = all agents
 
 execution:
-  mode: rest_sync
+  mode: rest
   queues:
     type: in_memory      # required: the provider fires occurrences into the input queue
 ```
@@ -1498,7 +1500,7 @@ for a structured answer. `run_id` is optional: the run resolves from the interru
 OpenAI takes no `payload` at all (an approval is a boolean); Pydantic AI takes one only as a JSON
 object on an approval, since it becomes the call's `override_args`; ADK refuses one on a confirmation
 and cannot tell `cancelled` from `denied` there. Point the user at the
-[Human in the Loop](https://kernel.yaala.ai/docs/advanced/human-in-the-loop) page for the full table
+[Human in the Loop](https://openagentkernel.ai/docs/advanced/human-in-the-loop) page for the full table
 before they design the question.
 
 With conversation threads enabled, the pause and the decision are recorded as thread messages (`media_type` `application/json`), so reopening a thread shows what was asked and decided.
@@ -1515,7 +1517,7 @@ agent's own instructions need not mention the sandbox.
 **Ask:** Which provider — `local_subprocess` (no isolation; dev/test only), `docker`
 (container isolation; needs the `sandbox-docker` extra and a Docker daemon), or another
 shipped provider (`kubernetes` pods, `e2b` micro-VMs, `daytona` cloud containers, `ec2_ssm`
-attach-only, `boxd` micro-VMs; see the [Sandbox guide](https://kernel.yaala.ai/docs/advanced/sandbox))? Should
+attach-only, `boxd` micro-VMs; see the [Sandbox guide](https://openagentkernel.ai/docs/advanced/sandbox))? Should
 it apply to all agents or only some (the `agents` list)? For executions longer than the
 process can wait, the `queue` broker flavor runs them on a separate worker
 (`sandbox.broker.flavor: queue`; same guide).
@@ -1590,7 +1592,7 @@ for the run (see Identity; a profile left on `agent` mode keeps running as the a
 identity must be derived differently. A run for a messaging or realtime sender (a `messaging:` or
 `realtime:` principal, whose subject is a platform id) resolves to agent mode like an anonymous run,
 so a `user`-mode profile refuses it; see the
-[Sandbox guide](https://kernel.yaala.ai/docs/advanced/sandbox), `examples/sandbox/identity-provider`
+[Sandbox guide](https://openagentkernel.ai/docs/advanced/sandbox), `examples/sandbox/identity-provider`
 (user mode with the default resolver, configuration alone) and `examples/sandbox/identity` (a custom
 resolver).
 
@@ -2105,7 +2107,7 @@ expenses_agent = Agent(name="expenses", instructions=f"{YOUR_INSTRUCTIONS}\n\n{C
 ```
 
 4. Two limits worth knowing before you build on this. It does **not** reach a streamed run
-   (`execution.message_type: delta`) — the hook runs on `Runtime.run`, and a warning says so on the first
+   (a streaming `execution.mode`) — the hook runs on `Runtime.run`, and a warning says so on the first
    request. And it does **not** touch a reply from an agent you gave a framework `output_type`,
    since that schema is yours and OAK has never seen it; write your own post-hook there.
    See `examples/api/a2ui-openai` for a full demo including a small React renderer.
