@@ -1,7 +1,8 @@
 # #881 and #882: One development flow from issue to merged PR, carried by the dev skills
 
 - **Issues:** #881 (review skill), #882 (spec-writing skill). This design widens both (DD12).
-- **Status:** Approved (2026-12-09). The approval covers DD17 and DD18, which were added the same day.
+- **Status:** Approved (2026-12-09). The approval covers DD17 and DD18, which were added the same day. DD19 to
+  DD23 were added by PR #1073 and are reviewed there.
 - **Readers:** the maintainer who approves it, then the agent that writes `spec.md` from it.
 - **Length:** over the 300-line target, because it covers two issues and six skills.
 
@@ -150,6 +151,46 @@ flowchart LR
     change). Rejected: the reasons added to `ak-dev-architecture` (it is rewritten as the code changes).
     Rejected: a running number for each record (two branches that each add a record take the same number).
   - ADR: `docs/adr/882-record-architecture-decisions.md`.
+
+- **DD19: An issue carries a story-point estimate and its dependencies, and work above 8 points becomes an Epic
+  (PR #1073).**
+  - Chosen: `ak-dev-create-issue` first stops on an open issue that already covers the request. It then estimates
+    in story points on the scale 1, 2, 3, 5 and 8, which the project's `Size` field holds as `XS` to `XL`, links
+    each dependency as blocked-by, and asks for a milestone. Work above 8 points is split by outcome into the
+    sub-issues of an `Epic`; specs, branches and pull requests run on the pieces.
+  - Rejected: estimates in hours or days (they size the person, not the work). Rejected: one issue above 8 points
+    (its unknowns are too many to plan it as one piece).
+  - Why: the team plans in story points, and its existing issues already use this scale and these sizes.
+- **DD20: Work on an issue starts with a freshness audit (PR #1073).**
+  - Chosen: before any code is written, each `R`, `T`, `D` and `Problem` fact gets a verdict against the latest
+    `develop`, the merged and open pull requests, newer issues, the records and the specs, and a stale issue is
+    updated through `ak-dev-create-issue` on the developer's word. The audit is skipped when no `develop` commit
+    touched the issue's paths since it was written.
+  - Rejected: the audit as a section of `ak-dev-implement-issue`. `ak-dev-reconcile-pr` runs it too, and would
+    load the whole skill to use one section (DD17), so it is `ak-dev-sdlc/freshness-audit.md`, which both skills
+    cite.
+  - Why: an issue can wait in the backlog while the code under it moves on.
+- **DD21: A spec set that no longer matches its issue is realigned before implementation resumes (PR #1073).**
+  - Chosen: `ak-dev-write-spec` updates the first document that no longer matches the one it follows, then each
+    one after it, for the changed items and what depends on them. `design.md` goes back to `In review`, and the
+    iteration of a changed item is unticked.
+  - Rejected: writing the spec set again (reviewers would read unchanged text again). Rejected: implementing from
+    the changed issue alone (the review would check the code against stale documents).
+- **DD22: A stale pull request is reconciled by its own skill, outside the seven stages (PR #1073).**
+  - Chosen: `ak-dev-reconcile-pr` lists the open pull requests that conflict with `develop` or whose files
+    `develop` changed. For one of them it audits the issue since the merge base, merges `develop` keeping both
+    sides' intent, fixes what the merge breaks, and hands back to `ak-dev-raise-pr`. `routing.md` sends a stale
+    pull request to it, and the handover block gains `Stage: reconcile`.
+  - Rejected: an eighth stage (a pull request goes stale at any time after stage 6, so reconciling it is a detour
+    back to stage 6, not a link of the chain). Rejected: the work inside `ak-dev-raise-pr` (every run would load
+    the audit and the conflict rules).
+  - The seven stages of `docs/adr/882-one-flow-from-issue-to-pull-request.md` stay as they are.
+- **DD23: `ak-dev-create-issue` passes the 1,500-word cap of T1, at 1,842 words (PR #1073).**
+  - Chosen: the paths only some runs take, an Epic and an existing issue, are in `epic.md` and `existing-issue.md`
+    beside the skill. The rest stays in `SKILL.md`.
+  - Why: every run searches for duplicates, estimates, finds the dependencies and creates the issues, and each of
+    those steps carries its GitHub commands (DD17), so moving them to a file that every run reads saves nothing.
+  - Rejected: shorter wording (DD11).
 
 ## Requirements
 

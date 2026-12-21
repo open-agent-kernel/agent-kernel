@@ -1,10 +1,10 @@
 ---
 name: ak-dev-implement-issue
 description: >
-  Implement a GitHub issue on its branch: follow the plan iteration by iteration when a spec set
-  exists, or work from the issue's requirements when it does not, verify each step, then run the
-  end-of-branch docs, skills and changelog syncs. Use this skill when asked to implement, build or fix
-  an issue, or to continue one, e.g. "implement #492" or "continue iteration 3 of #603".
+  Implement a GitHub issue on its branch, from its plan when a spec set exists or from its
+  requirements when it does not, after checking that the issue still holds against the latest develop.
+  Use this skill when asked to implement, build or fix an issue, or to continue one, e.g. "implement
+  #492" or "continue iteration 3 of #603".
 license: Apache-2.0
 metadata:
   author: yaalalabs
@@ -30,7 +30,7 @@ Build what an Open Agent Kernel (OAK) issue asks for, on its branch, and leave e
 
 ## Steps
 
-1. Run `ak-dev-sdlc`, *Develop Sync*.
+1. Run `ak-dev-sdlc`, *Develop Sync*, so the branch holds the latest `develop`. Then, when the work starts, run the freshness audit (`ak-dev-sdlc`, `freshness-audit.md`). The work starts when no `Progress` line of `plan.md` is ticked (full path), or when the branch has no commit ahead of `origin/develop` (short path).
 2. Load `ak-dev-architecture`, `ak-dev-code-quality` and `ak-dev-testing-conventions`, and the `ak-dev-new-*` skill of each area the change touches. The path table in `ak-dev-review-pr`, Step 2, says which skill covers which path.
 3. **Full path.** For the iteration the requester named, or otherwise the first unticked line of `Progress` in `plan.md`:
    1. Read the `spec.md` sections the iteration cites.
@@ -60,8 +60,8 @@ Build what an Open Agent Kernel (OAK) issue asks for, on its branch, and leave e
 
 ## Output
 
-- The iterations completed, the deviations, and a table of each `D` with pass or fail.
-- `Writes:` one commit per plan iteration, or one on the short path; one commit per round of review fixes; one commit per fix of step 9; one merge commit; an edit of the issue only to add a `T`, a `D` or an open question. This skill does not push and does not open a pull request.
+- The freshness audit report, the iterations completed, the deviations, and a table of each `D` with pass or fail.
+- `Writes:` one commit per plan iteration, or one on the short path; one commit per round of review fixes; one commit per fix of step 9; one merge commit; an edit of the issue only to add a `T`, a `D` or an open question. After the freshness audit, `ak-dev-create-issue` makes the issue edits and follow-up issues of its own `Writes:` line, on the developer's word. This skill does not push and does not open a pull request.
 - To edit the issue, fetch the body with `gh issue view <n> --json body --jq .body > <file>`, edit the file, and send it with `gh issue edit <n> --body-file <file>`.
 - The report ends with the handover block (`ak-dev-sdlc`, *Handover Block*), with `Stage: code`.
 
