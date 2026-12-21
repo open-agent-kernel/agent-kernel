@@ -45,7 +45,7 @@ This automatically creates an MCP endpoint at:
 ```hcl
 # Containerized module configuration for deploying MCP in ECS
 module "containered_agents" {
-  source    = "yaalalabs/ak-containerized/aws"
+  source    = "open-agent-kernel/ak-containerized/aws"
   version   = "0.8.1"
   providers = { aws = aws, docker = docker }
 
@@ -69,7 +69,7 @@ module "containered_agents" {
   ssm_enabled = true
 
   # Every request goes through SQS to the agent runner service
-  execution_mode = "rest_sync"
+  execution_mode = "rest"
 
   # REST service (container build and networking): the REST API and the MCP server
   rest_service = {

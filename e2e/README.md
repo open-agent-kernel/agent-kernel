@@ -30,7 +30,7 @@ e2e/
   app/                  Deployable agent app, two ECS services over SQS:
                           app.py               the rest service: platform webhooks, the Gmail poller, reply delivery
                           app_agent_runner.py  the agent runner: one OpenAI agent
-    deploy/             Terraform (yaalalabs/ak-containerized/aws) + Dockerfiles + deploy.sh + scale.sh
+    deploy/             Terraform (open-agent-kernel/ak-containerized/aws) + Dockerfiles + deploy.sh + scale.sh
   tests/                pytest harness that drives the deployed instance
     scripts/            One-time helpers (Telegram login, webhook registration)
 ```

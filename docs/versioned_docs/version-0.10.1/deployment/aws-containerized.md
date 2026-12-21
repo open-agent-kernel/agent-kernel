@@ -7,7 +7,7 @@ sidebar_position: 4
 :::warning Direct mode is removed in a later release
 A later release of Agent Kernel runs every agent behind a queue: direct mode, the `queue_mode`
 Terraform variable, `RESTAPI.run()` and `IOHandler` are removed. See
-[Migrate to queue mode](https://kernel.yaala.ai/docs/next/deployment/migrate-to-queue-mode).
+[Migrate to queue mode](https://openagentkernel.ai/docs/next/deployment/migrate-to-queue-mode).
 :::
 
 Deploy agents to AWS ECS Fargate for consistent, low-latency execution.
@@ -70,7 +70,7 @@ if __name__ == "__main__":
 
 ## Deployment
 
-Refer to [example ECS implementation](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-containerized/crewai) which leverages OAK's [terraform module](https://registry.terraform.io/modules/yaalalabs/ak-containerized/aws) for ECS deployment.
+Refer to [example ECS implementation](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-containerized/crewai) which leverages OAK's [terraform module](https://registry.terraform.io/modules/open-agent-kernel/ak-containerized/aws) for ECS deployment.
 
 The module is provider-agnostic: it does not configure the `aws`/`docker` providers itself, so your root `main.tf` must configure them and pass them into the module explicitly:
 
@@ -92,7 +92,7 @@ provider "docker" {
 }
 
 module "containerized_agents" {
-  source    = "yaalalabs/ak-containerized/aws"
+  source    = "open-agent-kernel/ak-containerized/aws"
   version   = "0.8.1"
   providers = { aws = aws, docker = docker }
 
@@ -100,7 +100,7 @@ module "containerized_agents" {
 }
 ```
 
-See the [ak-aws/containerized module docs](https://github.com/yaalalabs/agent-kernel/tree/develop/ak-deployment/ak-aws/containerized#providers) for details.
+See the [ak-aws/containerized module docs](https://github.com/open-agent-kernel/agent-kernel/tree/develop/ak-deployment/ak-aws/containerized#providers) for details.
 
 ## Scalable Queue Mode
 
@@ -217,7 +217,7 @@ if __name__ == "__main__":
 
 ### Terraform
 
-Enable queue mode in the `yaalalabs/ak-containerized/aws` module:
+Enable queue mode in the `open-agent-kernel/ak-containerized/aws` module:
 
 ```hcl
 queue_mode     = true
@@ -252,7 +252,7 @@ scaling_config = {
 }
 ```
 
-For the full example see [examples/aws-containerized/openai-dynamodb-scalable](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-containerized/openai-dynamodb-scalable).
+For the full example see [examples/aws-containerized/openai-dynamodb-scalable](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-containerized/openai-dynamodb-scalable).
 
 For queue mode internals see [Queue Mode Guide](../advanced/queue-mode-guide.md).
 
@@ -301,7 +301,7 @@ Two further consequences worth knowing:
   management routes (amend and cancel reach Scheduler), and the agent runner hosts the
   `create_schedule` / `update_schedule` / `delete_schedule` agent tools.
 
-For the full example see [examples/aws-containerized/openai-schedule](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-containerized/openai-schedule),
+For the full example see [examples/aws-containerized/openai-schedule](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-containerized/openai-schedule),
 and for the application side see the [Scheduling guide](../advanced/scheduling.md).
 
 ## Secret Resolution (SSM Parameter Store)
@@ -339,7 +339,7 @@ aws ssm put-parameter --name "/ak/<prefix>/openai_api_key" \
 Do not also inject the key as an environment variable: a set, non-empty environment variable always wins
 over SSM.
 
-For the full example see [examples/aws-containerized/openai-dynamodb-scalable](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-containerized/openai-dynamodb-scalable),
+For the full example see [examples/aws-containerized/openai-dynamodb-scalable](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-containerized/openai-dynamodb-scalable),
 and for the application side (resolution order, caching, rotation) see the
 [Secret Resolution guide](../advanced/secrets.md).
 
@@ -423,7 +423,7 @@ endpoint; the container never reads it from config, so renaming it needs no Pyth
 
 ```hcl
 module "containerized_agents" {
-  source  = "yaalalabs/ak-containerized/aws"
+  source  = "open-agent-kernel/ak-containerized/aws"
   version = "0.8.1"
 
   # ... prefix / region / vpc_id / private_subnet_ids ...
@@ -457,10 +457,10 @@ is simply never created in WebSocket mode: replies are always pushed over the co
 instead of stored. `gateway_endpoints` specifically has a Terraform validation rule rejecting
 it in `async` mode.
 
-For the full examples see [examples/aws-containerized/openai-websocket](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-containerized/openai-websocket)
-(direct mode, async), [examples/aws-containerized/openai-websocket-scalable](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-containerized/openai-websocket-scalable)
-(queue mode, async), [examples/aws-containerized/openai-stream](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-containerized/openai-stream)
-(direct mode, async + delta), and [examples/aws-containerized/openai-stream-queue-mode](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-containerized/openai-stream-queue-mode)
+For the full examples see [examples/aws-containerized/openai-websocket](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-containerized/openai-websocket)
+(direct mode, async), [examples/aws-containerized/openai-websocket-scalable](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-containerized/openai-websocket-scalable)
+(queue mode, async), [examples/aws-containerized/openai-stream](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-containerized/openai-stream)
+(direct mode, async + delta), and [examples/aws-containerized/openai-stream-queue-mode](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-containerized/openai-stream-queue-mode)
 (queue mode, async + delta).
 
 ## Advantages
@@ -691,7 +691,7 @@ OAK provides a health endpoint:
 
 ## Application Endpoints
 
-Users can expose their own API endpoints alongside the OAK endpoints without having to do any custom implementation. Refer to [example](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-containerized/crewai).
+Users can expose their own API endpoints alongside the OAK endpoints without having to do any custom implementation. Refer to [example](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-containerized/crewai).
 
 ## Authentication
 
@@ -715,7 +715,7 @@ Terraform passes that value to the REST service task from a sensitive variable:
 
 ```hcl
 module "container_app" {
-  source = "yaalalabs/ak-containerized/aws"
+  source = "open-agent-kernel/ak-containerized/aws"
 
   # ... other configuration ...
 
@@ -751,7 +751,7 @@ curl -X POST "$AGENT_INVOKE_URL" \
 
 ### Example Implementation
 
-See [examples/aws-containerized/crewai-auth](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-containerized/crewai-auth) for a complete authentication example.
+See [examples/aws-containerized/crewai-auth](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-containerized/crewai-auth) for a complete authentication example.
 
 
 ## Best Practices
@@ -769,11 +769,11 @@ See [examples/aws-containerized/crewai-auth](https://github.com/yaalalabs/agent-
 
 ## Example Deployment
 
-See [examples/aws-containerized](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-containerized), including
-[openai-websocket](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-containerized/openai-websocket),
-[openai-websocket-scalable](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-containerized/openai-websocket-scalable),
-[openai-stream](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-containerized/openai-stream),
-and [openai-stream-queue-mode](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-containerized/openai-stream-queue-mode)
+See [examples/aws-containerized](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-containerized), including
+[openai-websocket](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-containerized/openai-websocket),
+[openai-websocket-scalable](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-containerized/openai-websocket-scalable),
+[openai-stream](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-containerized/openai-stream),
+and [openai-stream-queue-mode](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-containerized/openai-stream-queue-mode)
 for WebSocket mode, and
-[openai-schedule](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-containerized/openai-schedule)
+[openai-schedule](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-containerized/openai-schedule)
 for deferred and recurring chats on EventBridge Scheduler.

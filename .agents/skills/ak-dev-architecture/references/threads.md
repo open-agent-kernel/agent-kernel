@@ -18,7 +18,7 @@ threads (their platforms own the history), and neither do scheduled occurrences.
   **replaces** the pipeline's chat route rather than joining it, because both own `POST
   /api/v1/chat` and FastAPI would otherwise serve whichever registered first, silently unrecorded.
   The recorder's bracket is split across the queue because the run is: `run_chat` validates, runs
-  the inherited `_reject_unroutable` (`async` mode, either message type —
+  the inherited `_reject_unroutable` (a websocket mode —
   every rejection the route can raise happens **before** the recording, so none leaves a phantom
   thread), prechecks agent availability (no phantom threads: an unknown agent or one kept off `rest`
   is the 404 `Agent '<name>' not found`, an unnamed request with nothing to default to a 400), requires

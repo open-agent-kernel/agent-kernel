@@ -1,6 +1,6 @@
 # Scalable OpenAI Agent deployment using the updated serverless module
 module "serverless_agents" {
-  source  = "yaalalabs/ak-serverless/aws"
+  source  = "open-agent-kernel/ak-serverless/aws"
   version = "0.10.2"
 
   providers = { aws = aws, docker = docker }
@@ -13,7 +13,7 @@ module "serverless_agents" {
   private_subnet_ids   = var.private_subnet_ids
 
   # Execution mode - using for scalable processing
-  execution_mode = "rest_sync" # rest_sync or rest_async
+  execution_mode = "rest" # rest or rest_polling
 
   # Memory DB Config - uses existing Redis cluster
   create_redis_cluster = false

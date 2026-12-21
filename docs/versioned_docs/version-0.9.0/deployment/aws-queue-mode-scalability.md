@@ -7,7 +7,7 @@ sidebar_position: 5
 :::warning Direct mode is removed in a later release
 A later release of Agent Kernel runs every agent behind a queue: direct mode, the `queue_mode`
 Terraform variable, `RESTAPI.run()` and `IOHandler` are removed. See
-[Migrate to queue mode](https://kernel.yaala.ai/docs/next/deployment/migrate-to-queue-mode).
+[Migrate to queue mode](https://openagentkernel.ai/docs/next/deployment/migrate-to-queue-mode).
 :::
 
 This page is the architecture and design reference behind Agent Kernel's AWS **queue mode**: the
@@ -292,7 +292,7 @@ Instead, the Agent Runner scales on **backlog per task**:
    `backlog_target`.
 
 This is provisioned automatically by the `scaling_config` block in the
-`yaalalabs/ak-containerized/aws` Terraform module:
+`open-agent-kernel/ak-containerized/aws` Terraform module:
 
 ```hcl
 scaling_config = {

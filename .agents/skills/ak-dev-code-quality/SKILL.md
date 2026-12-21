@@ -17,6 +17,8 @@ metadata:
 
 Open Agent Kernel (OAK) uses `black` for formatting, `isort` for import sorting, and `ruff` for the typing rules only
 (pyupgrade `UP006`/`UP007`/`UP035`/`UP045`; see Type annotations below).
+`benchmark/` is the exception: it is a separate project formatted and linted by `ruff format` + `ruff check`
+with its own `benchmark/pyproject.toml` (`make lint-benchmark`).
 
 ### Auto-format
 
@@ -24,17 +26,22 @@ Open Agent Kernel (OAK) uses `black` for formatting, `isort` for import sorting,
 # Format ak-py source and tests
 make lint
 
-# Format examples too
+# Format examples and benchmark/ too
 make lint-all
 ```
 
 ### Check only (CI mode, no changes)
 
 ```bash
-make lint-check       # ak-py only
-make lint-check-all   # ak-py + examples
-make lock-bounds-check  # every uv.lock against the bounds ak-py/pyproject.toml declares (a report, not a gate)
+make lint-check             # ak-py only
+make lint-benchmark-check   # benchmark/ only (ruff check + ruff format)
+make lint-check-all         # ak-py + examples + benchmark/
+make lock-bounds-check      # every uv.lock against the bounds ak-py/pyproject.toml declares (a report, not a gate)
+python scripts/legacy_references.py  # old OAK locations (docs host, GitHub org, chart registry, Terraform namespace)
 ```
+
+`scripts/legacy_references.py` runs in CI after `make lint-check-all` and fails on any tracked file that still
+points at a location OAK left in #1031. Use the current ones listed in `AGENTS.md`, "Where OAK lives".
 
 `lock-bounds-check` runs `.github/scripts/dependency_caps.py bounds`: an example resolves `agentkernel`
 from PyPI, whose metadata is the last release, so a bound added to `ak-py/pyproject.toml` is invisible to the
@@ -218,7 +225,7 @@ The version appears in:
 ### Setup
 
 ```bash
-git clone https://github.com/yaalalabs/agent-kernel.git
+git clone https://github.com/open-agent-kernel/agent-kernel.git
 cd agent-kernel
 make dev-setup                # Installs pyenv, Python 3.12, uv, then syncs ak-py venv
 # or directly: ./scripts/dev-setup.sh

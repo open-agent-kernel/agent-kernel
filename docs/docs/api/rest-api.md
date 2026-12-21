@@ -270,7 +270,7 @@ With an [`authorization`](../advanced/identity-and-access.md#authorization) bloc
 
 You can pass additional properties in the request body. These will be automatically passed to the PreHooks with the key name, to be handled by the your code. These will not be passed to the Agents as input.
 
-In the following example, **locale (string)** and **additional_context (dict)** will be passed to PreHooks as two **AgentRequestAny** objects with names "locale" and "additional_context". A complete example is provided [here](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/api/openai)
+In the following example, **locale (string)** and **additional_context (dict)** will be passed to PreHooks as two **AgentRequestAny** objects with names "locale" and "additional_context". A complete example is provided [here](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/api/openai)
 
 ```json
 {
@@ -430,7 +430,7 @@ with open("document.pdf", "rb") as pdf_file, open("photo.jpg", "rb") as image_fi
 }
 ```
 
-A detailed example with tests are provided [here](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/api/openai)
+A detailed example with tests are provided [here](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/api/openai)
 
 ### Choosing the right method
 
@@ -529,14 +529,14 @@ if __name__ == "__main__":
 
 ## Streaming
 
-Set `execution.mode: rest_sync` and `execution.message_type: delta` in `config.yaml` (or `AK_EXECUTION__MODE=rest_sync` and `AK_EXECUTION__MESSAGE_TYPE=delta`) to enable streaming. With this combination, `POST /api/v1/chat` and `POST /api/v1/chat-multipart` return a `text/event-stream` (SSE) response instead of JSON; no other code changes are required. Other combinations don't stream on the REST chat route: `rest_sync` and `rest_async` with `complete` answer with JSON, and `async` rejects it with a 400 that points to `/ws`.
+Set `execution.mode: rest_streaming` in `config.yaml` (or `AK_EXECUTION__MODE=rest_streaming`) to enable streaming. With this combination, `POST /api/v1/chat` and `POST /api/v1/chat-multipart` return a `text/event-stream` (SSE) response instead of JSON; no other code changes are required. Other combinations don't stream on the REST chat route: `rest` and `rest_polling` answer with JSON, and the websocket modes reject it with a 400 that points to `/ws`.
 
 On the queue pipeline with a broker transport (`sqs`, `kafka`, `nats`, `pubsub`, `servicebus`):
 
 - Both `POST /api/v1/chat` and `POST /api/v1/chat-multipart` stream. Uploaded files are saved first and only their IDs are queued (see [Files on a queue transport](#files-on-a-queue-transport)).
-- SSE needs a shared response store that can hold chunks (Redis or Valkey). Otherwise startup fails with an error naming both fixes: such a store, or `async` with `message_type: delta`.
+- SSE needs a shared response store that can hold chunks (Redis or Valkey). Otherwise startup fails with an error naming both fixes: such a store, or `websocket_streaming`.
 
-`execution.mode: stream` was removed and now fails when the configuration loads; use `rest_sync` with `message_type: delta` for SSE.
+`execution.mode: stream` was removed and now fails when the configuration loads; use `rest_streaming` for SSE.
 
 **Request:** Same JSON/multipart payload as the non-streaming endpoints.
 
@@ -574,7 +574,7 @@ with httpx.stream("POST", "http://localhost:8000/api/v1/chat", json={
 
 **Framework support:** all built-in adapters — OpenAI Agents SDK, CrewAI, LangGraph, Google ADK, Smolagents, Pydantic AI, Microsoft Agent Framework, and the Claude Agent SDK — support token streaming.
 
-For WebSocket-based streaming on AWS Lambda (serverless), see the [AWS Serverless deployment guide](/docs/deployment/aws-serverless#websocket-configuration) and the [streaming-openai example](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-serverless/streaming-openai).
+For WebSocket-based streaming on AWS Lambda (serverless), see the [AWS Serverless deployment guide](/docs/deployment/aws-serverless#websocket-configuration) and the [streaming-openai example](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-serverless/streaming-openai).
 
 
 ## Authentication
@@ -615,7 +615,7 @@ Groups, roles (through a `role_mapper`), the principal on every other surface an
 
 ### Example Implementation
 
-See [examples/aws-serverless/openai-auth](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-serverless/openai-auth) for the `static` provider on an API Gateway authorizer, with an Auth0 configuration documented beside it, and [examples/aws-containerized/crewai-auth](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-containerized/crewai-auth) for the same on ECS.
+See [examples/aws-serverless/openai-auth](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-serverless/openai-auth) for the `static` provider on an API Gateway authorizer, with an Auth0 configuration documented beside it, and [examples/aws-containerized/crewai-auth](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-containerized/crewai-auth) for the same on ECS.
 
 ## Best Practices
 

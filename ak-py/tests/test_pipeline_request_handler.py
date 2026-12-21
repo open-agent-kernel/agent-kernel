@@ -85,17 +85,13 @@ def dummy_agent():
     Runtime.current().deregister(agent)
 
 
-def _configure(monkeypatch, mode=None, message_type=None):
+def _configure(monkeypatch, mode=None):
     """Point AKConfig at real defaults (in_memory transport) with a fast response-wait budget."""
     monkeypatch.setenv("AK_CONFIG_PATH_OVERRIDE", "/nonexistent/config.yaml")
     if mode:
         monkeypatch.setenv("AK_EXECUTION__MODE", mode)
     else:
         monkeypatch.delenv("AK_EXECUTION__MODE", raising=False)
-    if message_type:
-        monkeypatch.setenv("AK_EXECUTION__MESSAGE_TYPE", message_type)
-    else:
-        monkeypatch.delenv("AK_EXECUTION__MESSAGE_TYPE", raising=False)
     monkeypatch.setenv("AK_EXECUTION__RESPONSE_STORE__RETRY_COUNT", "100")
     monkeypatch.setenv("AK_EXECUTION__RESPONSE_STORE__DELAY", "0.05")
     AKConfig._reset()
@@ -155,14 +151,14 @@ CHAT = RequestHandler.CHAT_PATH
 
 
 class TestRestSyncParity:
-    def test_rest_sync_success(self, monkeypatch, dummy_agent, workers):
-        _configure(monkeypatch, mode="rest_sync")
+    def test_rest_success(self, monkeypatch, dummy_agent, workers):
+        _configure(monkeypatch, mode="rest")
         workers()
         response = _client().post(CHAT, json={"prompt": "hello", "session_id": "s1", "agent": AGENT_NAME})
         assert response.status_code == 200
         assert response.json() == {"result": "ok:hello", "session_id": "s1"}
 
-    def test_mode_unset_behaves_as_rest_sync(self, monkeypatch, dummy_agent, workers):
+    def test_mode_unset_behaves_as_rest(self, monkeypatch, dummy_agent, workers):
         _configure(monkeypatch, mode=None)
         workers()
         response = _client().post(CHAT, json={"prompt": "hello", "session_id": "s1", "agent": AGENT_NAME})
@@ -170,27 +166,27 @@ class TestRestSyncParity:
         assert response.json() == {"result": "ok:hello", "session_id": "s1"}
 
     def test_agent_error_maps_to_http_500_with_the_session_id(self, monkeypatch, dummy_agent, workers):
-        _configure(monkeypatch, mode="rest_sync")
+        _configure(monkeypatch, mode="rest")
         workers()
         response = _client().post(CHAT, json={"prompt": "boom", "session_id": "s1", "agent": AGENT_NAME})
         assert response.status_code == 500
         assert response.json()["detail"] == {"error": "agent exploded", "session_id": "s1"}
 
     def test_missing_session_id_maps_to_400(self, monkeypatch, dummy_agent):
-        _configure(monkeypatch, mode="rest_sync")
+        _configure(monkeypatch, mode="rest")
         response = _client().post(CHAT, json={"prompt": "hello"})
         assert response.status_code == 400
         assert response.json()["detail"] == {"error": "No session_id is provided in the request"}
 
     def test_agents_route_lists_registered_agents(self, monkeypatch, dummy_agent):
-        _configure(monkeypatch, mode="rest_sync")
+        _configure(monkeypatch, mode="rest")
         response = _client().get(RequestHandler.AGENTS_PATH)
         assert AGENT_NAME in [entry["id"] for entry in response.json()["agents"]]
 
 
 class TestRestAsync:
     def test_accept_then_poll(self, monkeypatch, dummy_agent, workers):
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
         workers()
         client = _client()
 
@@ -207,7 +203,7 @@ class TestRestAsync:
 
     def test_resume_without_prompt_is_enqueued(self, monkeypatch, dummy_agent):
         """A human-in-the-loop decision carries no prompt, so the pipeline accepts a body without one."""
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
         resume = {"decisions": [{"id": "call_1", "status": "approved"}]}
 
         accepted = _client().post(CHAT, json={"session_id": "s1", "agent": AGENT_NAME, "resume": resume})
@@ -219,7 +215,7 @@ class TestRestAsync:
 
     def test_a_user_id_in_the_body_is_refused_before_the_queue(self, monkeypatch, dummy_agent):
         """ChatService refuses it with a 400 before anything runs, so the edge does too, before the queue."""
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
 
         response = _client().post(CHAT, json={"prompt": "hello", "session_id": "s1", "agent": AGENT_NAME, "user_id": "u-1"})
 
@@ -237,7 +233,7 @@ class TestRestAsync:
         cfg_path.write_text(
             "identity:\n  provider:\n    type: static\n    static:\n      principals:\n        ALICE_TOKEN:\n          subject: alice\n          groups: [ops]\n"
         )
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
         monkeypatch.setenv("AK_CONFIG_PATH_OVERRIDE", str(cfg_path))
         monkeypatch.setenv("ALICE_TOKEN", "alice-secret")
         AKConfig._reset()
@@ -259,7 +255,7 @@ class TestRestAsync:
 
     def test_a_principal_sent_by_the_client_never_reaches_the_queue(self, monkeypatch, dummy_agent):
         """The principal is the surface's to assign; until the identity dependency does, the body carries none (#603)."""
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
         forged = {"subject": "mallory", "provider": "oidc", "namespace": "https://issuer.example"}
 
         accepted = _client().post(CHAT, json={"prompt": "hello", "session_id": "s1", "agent": AGENT_NAME, "principal": forged})
@@ -275,7 +271,7 @@ class TestAnAgentKeptOffRest:
     first) and `public`; the runner threads run under it, as the edge does."""
 
     def test_the_queued_body_carries_the_surface_it_entered_by(self, monkeypatch, kept_off_rest):
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
 
         with kept_off_rest:
             _client().post(CHAT, json={"prompt": "hello", "session_id": "s1", "agent": "public"})
@@ -284,7 +280,7 @@ class TestAnAgentKeptOffRest:
         assert json.loads(message.body)["surface"] == "rest"
 
     def test_the_multipart_route_marks_it_too(self, monkeypatch, kept_off_rest):
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
 
         with kept_off_rest:
             _client().post(RequestHandler.CHAT_MULTIPART_PATH, data={"prompt": "hello", "session_id": "s1", "agent": "public"})
@@ -293,7 +289,7 @@ class TestAnAgentKeptOffRest:
         assert json.loads(message.body)["surface"] == "rest"
 
     def test_naming_it_is_answered_with_the_unknown_agents_404(self, monkeypatch, kept_off_rest, workers):
-        _configure(monkeypatch, mode="rest_sync")
+        _configure(monkeypatch, mode="rest")
         with kept_off_rest:
             workers()
             client = _client()
@@ -305,7 +301,7 @@ class TestAnAgentKeptOffRest:
         assert unknown.json()["detail"] == {"error": "Agent 'ghost' not found", "session_id": "s1"}
 
     def test_a_request_naming_no_agent_runs_the_first_agent_on_rest(self, monkeypatch, kept_off_rest, workers):
-        _configure(monkeypatch, mode="rest_sync")
+        _configure(monkeypatch, mode="rest")
         with kept_off_rest:
             workers()
             response = _client().post(CHAT, json={"prompt": "hello", "session_id": "s1"})
@@ -314,7 +310,7 @@ class TestAnAgentKeptOffRest:
         assert response.json() == {"result": "public", "session_id": "s1"}
 
     def test_the_multipart_route_answers_the_same(self, monkeypatch, kept_off_rest, workers):
-        _configure(monkeypatch, mode="rest_sync")
+        _configure(monkeypatch, mode="rest")
         with kept_off_rest:
             workers()
             client = _client()
@@ -325,7 +321,7 @@ class TestAnAgentKeptOffRest:
         assert default.json() == {"result": "public", "session_id": "s1"}
 
     def test_the_streamed_default_skips_it(self, monkeypatch, kept_off_rest, workers):
-        _configure(monkeypatch, mode="rest_sync", message_type="delta")
+        _configure(monkeypatch, mode="rest_streaming")
         with kept_off_rest:
             workers(stream=True)
             with _client().stream("POST", CHAT, json={"prompt": "hello", "session_id": "s1"}) as response:
@@ -357,7 +353,7 @@ class TestInternalFieldsRejected:
         "field, value", [("requests", [{"type": "text", "prompt": "something else"}]), ("scheduled_task_id", "t1"), ("scheduled_time", "x")]
     )
     def test_rejected_with_422_before_anything_is_enqueued(self, monkeypatch, dummy_agent, field, value):
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
         resume = {"decisions": [{"id": "call_1", "payload": "Store credit"}]}
 
         response = _client().post(CHAT, json={"session_id": "s1", "agent": AGENT_NAME, "resume": resume, field: value})
@@ -368,7 +364,7 @@ class TestInternalFieldsRejected:
 
 class TestStreamSSE:
     def test_stream_yields_sse_chunks(self, monkeypatch, dummy_agent, workers):
-        _configure(monkeypatch, mode="rest_sync", message_type="delta")
+        _configure(monkeypatch, mode="rest_streaming")
         workers(stream=True)
 
         with _client().stream("POST", CHAT, json={"prompt": "hello", "session_id": "s1", "agent": AGENT_NAME}) as response:
@@ -433,8 +429,8 @@ class TestTraceStages:
     The edge, runner and Response Handler run on their own threads, so order is checked per component.
     """
 
-    def test_complete_rest_sync(self, monkeypatch, dummy_agent, workers, caplog):
-        _configure(monkeypatch, mode="rest_sync")
+    def test_complete_rest(self, monkeypatch, dummy_agent, workers, caplog):
+        _configure(monkeypatch, mode="rest")
         workers()
         with caplog.at_level(TRACE, logger="ak"):
             assert _client().post(CHAT, json={"prompt": "hello", "session_id": "s1", "agent": AGENT_NAME}).status_code == 200
@@ -471,14 +467,14 @@ class TestTraceStages:
         ]
 
     def test_request_handler_start_before_validation(self, monkeypatch, caplog):
-        _configure(monkeypatch, mode="rest_sync")
+        _configure(monkeypatch, mode="rest")
         with caplog.at_level(TRACE, logger="ak"):
             assert _client().post(CHAT, json={"prompt": "hello", "agent": AGENT_NAME}).status_code == 400
 
         assert [record.args[0] for record in caplog.records if record.levelno == TRACE] == [TraceStage.REQUEST_HANDLER_START]
 
     def test_delta_sse(self, monkeypatch, dummy_agent, workers, caplog):
-        _configure(monkeypatch, mode="rest_sync", message_type="delta")
+        _configure(monkeypatch, mode="rest_streaming")
         workers(stream=True)
         with caplog.at_level(TRACE, logger="ak"):
             with _client().stream("POST", CHAT, json={"prompt": "hello", "session_id": "s1", "agent": AGENT_NAME}) as response:
@@ -507,7 +503,7 @@ class TestStatusHonoringResponses:
     """
 
     def test_2xx_non_200_is_preserved(self, monkeypatch):
-        _configure(monkeypatch, mode="rest_sync")
+        _configure(monkeypatch, mode="rest")
         record = {"request_id": "r1", "status_code": 202, "body": {"status": "SCHEDULED", "session_id": "s1"}}
 
         response = RequestHandler()._build_sync_response(record)
@@ -526,7 +522,7 @@ class TestStatusHonoringResponses:
         onto the queue and ``json.loads`` reads it back as a float, so the two REST surfaces would
         disagree about the same record.
         """
-        _configure(monkeypatch, mode="rest_sync")
+        _configure(monkeypatch, mode="rest")
         record = {"request_id": "r1", "status_code": 202, "body": json.loads(json.dumps({"avg": float("nan")}))}
 
         with pytest.raises(ValueError, match="not JSON compliant"):
@@ -538,19 +534,19 @@ class TestStatusHonoringResponses:
         assert response.body == b'{"avg": NaN}'
 
     def test_200_returns_the_bare_body(self, monkeypatch):
-        _configure(monkeypatch, mode="rest_sync")
+        _configure(monkeypatch, mode="rest")
         record = {"request_id": "r1", "status_code": 200, "body": {"result": "ok", "session_id": "s1"}}
 
         assert RequestHandler()._build_sync_response(record) == {"result": "ok", "session_id": "s1"}
 
     def test_missing_status_code_defaults_to_200(self, monkeypatch):
         """Records stored before the status was forwarded keep their pre-change behavior."""
-        _configure(monkeypatch, mode="rest_sync")
+        _configure(monkeypatch, mode="rest")
 
         assert RequestHandler()._build_sync_response({"request_id": "r1", "body": {"result": "ok"}}) == {"result": "ok"}
 
     def test_error_status_raises_with_the_body_as_detail(self, monkeypatch):
-        _configure(monkeypatch, mode="rest_sync")
+        _configure(monkeypatch, mode="rest")
         record = {"request_id": "r1", "status_code": 400, "body": {"error": "No prompt provided in the request"}}
 
         with pytest.raises(HTTPException) as raised:
@@ -561,12 +557,12 @@ class TestStatusHonoringResponses:
 
     def test_record_without_a_body_is_returned_as_is(self, monkeypatch):
         """Stores that hand back the body alone (get_message contract) still work unchanged."""
-        _configure(monkeypatch, mode="rest_sync")
+        _configure(monkeypatch, mode="rest")
 
         assert RequestHandler()._build_sync_response({"result": "ok"}) == {"result": "ok"}
 
     def test_stored_202_surfaces_as_http_202_on_the_poll_route(self, monkeypatch, dummy_agent):
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
         InMemoryResponseStore().add_message(
             {"session_id": "s1", "request_id": "r-202", "status_code": 202, "body": {"status": "SCHEDULED", "session_id": "s1"}}
         )
@@ -577,7 +573,7 @@ class TestStatusHonoringResponses:
         assert response.json() == {"status": "SCHEDULED", "session_id": "s1"}
 
     def test_stored_error_surfaces_as_http_error_on_the_poll_route(self, monkeypatch, dummy_agent):
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
         InMemoryResponseStore().add_message({"session_id": "s1", "request_id": "r-500", "status_code": 500, "body": {"error": "agent exploded"}})
 
         response = _client().get(CHAT, params={"request_id": "r-500"})
@@ -588,7 +584,7 @@ class TestStatusHonoringResponses:
 
 class TestMultipart:
     def test_multipart_roundtrip_over_the_queue(self, monkeypatch, dummy_agent, workers):
-        _configure(monkeypatch, mode="rest_sync")
+        _configure(monkeypatch, mode="rest")
         workers()
         response = _client().post(
             RequestHandler.CHAT_MULTIPART_PATH,
@@ -599,7 +595,7 @@ class TestMultipart:
         assert response.json() == {"result": "ok:hello", "session_id": "s1"}
 
     def test_a_user_id_form_field_is_refused_before_the_queue(self, monkeypatch, dummy_agent):
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
 
         response = _client().post(RequestHandler.CHAT_MULTIPART_PATH, data={"prompt": "hello", "session_id": "s1", "user_id": "u-1"})
 
@@ -608,7 +604,7 @@ class TestMultipart:
         assert InMemoryTransport().create_consumer(QueueName.INPUT).fetch(1, 0.1) == []
 
     def test_multipart_rejects_non_image_content_type(self, monkeypatch, dummy_agent):
-        _configure(monkeypatch, mode="rest_sync")
+        _configure(monkeypatch, mode="rest")
         response = _client().post(
             RequestHandler.CHAT_MULTIPART_PATH,
             data={"prompt": "hello", "session_id": "s1"},
@@ -627,14 +623,12 @@ class TestMultipart:
 BASE64_HELLO = "aGVsbG8="
 
 
-def _broker_client(
-    monkeypatch, *, multimodal=True, storage_type="in_memory", shared=None, mode="rest_async", message_type=None, transport=None
-) -> TestClient:
+def _broker_client(monkeypatch, *, multimodal=True, storage_type="in_memory", shared=None, mode="rest_polling", transport=None) -> TestClient:
     """A handler on a broker transport (#871), with the in-memory transport and store injected so nothing dials out."""
     if multimodal:
         monkeypatch.setenv("AK_MULTIMODAL__ENABLED", "true")
         monkeypatch.setenv("AK_MULTIMODAL__STORAGE_TYPE", storage_type)
-    _configure(monkeypatch, mode=mode, message_type=message_type)
+    _configure(monkeypatch, mode=mode)
     monkeypatch.setattr(QueueTransportFactory, "resolve_type", staticmethod(lambda: "kafka"))
     if shared is not None:
         monkeypatch.setattr(AttachmentStorageManager, "store_is_shared", classmethod(lambda cls: shared))
@@ -729,7 +723,7 @@ class TestBrokerUploadChecks:
         assert len(_queued()) == 1
 
     def test_the_in_memory_transport_is_never_checked(self, monkeypatch, dummy_agent):
-        _configure(monkeypatch, mode="rest_async")  # multimodal off: refused on a broker, fine in-process
+        _configure(monkeypatch, mode="rest_polling")  # multimodal off: refused on a broker, fine in-process
         response = _client().post(CHAT, json=_with_file("data:text/plain,hello"))
         assert response.status_code == 200
         assert len(_queued()) == 1
@@ -796,8 +790,8 @@ def broker_uploads(monkeypatch):
 class TestBrokerUploads:
     """#871: on a broker, uploads are saved at the edge and only their ids ride the queue."""
 
-    def _client(self, monkeypatch, **kwargs) -> TestClient:
-        return _broker_client(monkeypatch, shared=True, mode="rest_sync", transport=_CappedTransport(), **kwargs)
+    def _client(self, monkeypatch, mode="rest", **kwargs) -> TestClient:
+        return _broker_client(monkeypatch, shared=True, mode=mode, transport=_CappedTransport(), **kwargs)
 
     def _assert_only_ids_were_queued(self) -> None:
         [body] = [json.loads(sent) for sent in _CappedTransport.sent]
@@ -830,7 +824,7 @@ class TestBrokerUploads:
         self._assert_only_ids_were_queued()
 
     def test_a_streamed_upload_over_the_broker_limit_round_trips(self, monkeypatch, dummy_agent, workers, broker_uploads):
-        client = self._client(monkeypatch, message_type="delta")
+        client = self._client(monkeypatch, mode="rest_streaming")
         # The in-memory response store is process-local; here edge and runner share the process.
         monkeypatch.setattr(RequestHandler, "_store_can_serve_sse", lambda self: True)
         workers(stream=True)
@@ -844,7 +838,7 @@ class TestBrokerUploads:
         self._assert_only_ids_were_queued()
 
     def test_a_streamed_multipart_upload_over_the_broker_limit_round_trips(self, monkeypatch, dummy_agent, workers, broker_uploads):
-        client = self._client(monkeypatch, message_type="delta")
+        client = self._client(monkeypatch, mode="rest_streaming")
         monkeypatch.setattr(RequestHandler, "_store_can_serve_sse", lambda self: True)
         workers(stream=True)
 
@@ -904,7 +898,7 @@ class TestWebSocketModeGuards:
     """REST chat routes reject the modes whose delivery is the WebSocket route (#495 §9)."""
 
     def test_async_mode_rejects_rest_chat(self, monkeypatch):
-        _configure(monkeypatch, mode="async")
+        _configure(monkeypatch, mode="websocket")
         response = _client().post(CHAT, json={"prompt": "hi", "session_id": "s1"})
         assert response.status_code == 400
         assert "/ws" in response.json()["detail"]["error"]
@@ -920,8 +914,8 @@ class TestWebSocketModeGuards:
         # Nothing was enqueued: the input queue stays empty.
         assert InMemoryTransport().create_consumer(QueueName.INPUT).fetch(1, 0.05) == []
 
-    def test_async_delta_mode_rejects_rest_chat(self, monkeypatch):
-        _configure(monkeypatch, mode="async", message_type="delta")
+    def test_websocket_streaming_rejects_rest_chat(self, monkeypatch):
+        _configure(monkeypatch, mode="websocket_streaming")
         response = _client().post(CHAT, json={"prompt": "hi", "session_id": "s1"})
         assert response.status_code == 400
         assert "/ws" in response.json()["detail"]["error"]
@@ -933,7 +927,7 @@ class TestWebSocketModeGuards:
         """The other half of `_store_can_serve_sse`: the in-memory store *can* stream chunks, but
         holds them in class-level state, so on a broker the edge and the Response Handler hold
         separate copies and the request would hang out its whole budget before timing out."""
-        _configure(monkeypatch, mode="rest_sync", message_type="delta")
+        _configure(monkeypatch, mode="rest_streaming")
         monkeypatch.setattr(QueueTransportFactory, "resolve_type", staticmethod(lambda: "sqs"))
 
         handler = RequestHandler()
@@ -984,7 +978,7 @@ class TestStreamErrorFrames:
     BACKEND_DETAIL = "redis://cache.internal:6379 read timed out after 5.0s (pool=3, db=0)"
 
     def _frames(self, monkeypatch, exception):
-        _configure(monkeypatch, mode="rest_sync", message_type="delta")
+        _configure(monkeypatch, mode="rest_streaming")
 
         def _raise(self, request_id, chunk_timeout=None):
             raise exception
@@ -1085,7 +1079,7 @@ class TestARequestNoRunTookOverKeepsNoCredential:
     so a request the edge answers itself (a refusal, a failed send) releases its own (#603)."""
 
     def test_a_request_for_an_unknown_agent_releases_it(self, monkeypatch, edge, credential_manager):
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
         kept = _kept(credential_manager)
 
         response = _edge_client(principal=kept).post(CHAT, json={"prompt": "hello", "session_id": "s1", "agent": "nobody"})
@@ -1094,7 +1088,7 @@ class TestARequestNoRunTookOverKeepsNoCredential:
         assert credential_manager.store.get(kept.credential_ref) is None
 
     def test_a_request_refused_by_validation_releases_it(self, monkeypatch, edge, credential_manager):
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
         kept = _kept(credential_manager)
 
         response = _edge_client(principal=kept).post(CHAT, json={"prompt": "", "session_id": "s1", "agent": "assistant"})
@@ -1103,7 +1097,7 @@ class TestARequestNoRunTookOverKeepsNoCredential:
         assert credential_manager.store.get(kept.credential_ref) is None
 
     def test_a_request_whose_send_fails_releases_it(self, monkeypatch, edge, credential_manager):
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
         kept = _kept(credential_manager)
         handler = RequestHandler()
         monkeypatch.setattr(handler, "_enqueue_request", lambda body, request_id: (_ for _ in ()).throw(ConnectionError("broker down")))
@@ -1114,7 +1108,7 @@ class TestARequestNoRunTookOverKeepsNoCredential:
         assert credential_manager.store.get(kept.credential_ref) is None
 
     def test_an_enqueued_request_leaves_it_to_the_runner(self, monkeypatch, edge, credential_manager):
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
         kept = _kept(credential_manager)
 
         response = _edge_client(principal=kept).post(CHAT, json={"prompt": "hello", "session_id": "s1", "agent": "assistant"})
@@ -1124,7 +1118,7 @@ class TestARequestNoRunTookOverKeepsNoCredential:
 
     def test_a_wait_that_times_out_after_the_send_leaves_it_to_the_runner(self, monkeypatch, edge, credential_manager):
         # The message is on the queue: the run may still start, and it needs the credential.
-        _configure(monkeypatch, mode="rest_sync")
+        _configure(monkeypatch, mode="rest")
         kept = _kept(credential_manager)
         handler = RequestHandler()
 
@@ -1156,7 +1150,7 @@ class TestThePrecheckBeforeTheQueue:
     registry, so it decides for agents another process hosts; the runner asks again when the request runs."""
 
     def test_a_request_for_an_agent_the_registry_knows_is_enqueued(self, monkeypatch, edge):
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
 
         response = _edge_client().post(CHAT, json={"prompt": "hello", "session_id": "s1", "agent": "assistant"})
 
@@ -1164,7 +1158,7 @@ class TestThePrecheckBeforeTheQueue:
         assert [body["agent"] for body in _queued_bodies()] == ["assistant"]
 
     def test_an_unknown_agent_is_the_404_the_runner_answers_and_nothing_is_enqueued(self, monkeypatch, edge):
-        _configure(monkeypatch, mode="rest_sync")
+        _configure(monkeypatch, mode="rest")
 
         response = _edge_client().post(CHAT, json={"prompt": "hello", "session_id": "s1", "agent": "ghost"})
 
@@ -1173,7 +1167,7 @@ class TestThePrecheckBeforeTheQueue:
         assert _queued_bodies() == []
 
     def test_the_404_is_sent_before_an_sse_stream_opens(self, monkeypatch, edge):
-        _configure(monkeypatch, mode="rest_sync", message_type="delta")
+        _configure(monkeypatch, mode="rest_streaming")
 
         response = _edge_client().post(CHAT, json={"prompt": "hello", "session_id": "s1", "agent": "ghost"})
 
@@ -1183,7 +1177,7 @@ class TestThePrecheckBeforeTheQueue:
 
     def test_the_edges_own_view_of_surfaces_holds_for_a_queued_request(self, monkeypatch, edge):
         # Iteration 17b left this to the runner's descriptor. An agent the edge's registry keeps off `rest` is refused here.
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
 
         response = _edge_client().post(CHAT, json={"prompt": "hello", "session_id": "s1", "agent": "internal"})
 
@@ -1193,9 +1187,9 @@ class TestThePrecheckBeforeTheQueue:
     @pytest.mark.parametrize("route", ["sse", "multipart", "json"])
     def test_with_authorization_a_hidden_agent_and_an_unknown_one_are_one_answer(self, monkeypatch, edge, authorization, route):
         if route == "sse":
-            _configure(monkeypatch, mode="rest_sync", message_type="delta")
+            _configure(monkeypatch, mode="rest_streaming")
         else:
-            _configure(monkeypatch, mode="rest_async")
+            _configure(monkeypatch, mode="rest_polling")
         authorization(grants=GRANTS)
         client = _edge_client(principal=BOB)
 
@@ -1214,7 +1208,7 @@ class TestThePrecheckBeforeTheQueue:
         assert _queued_bodies() == []
 
     def test_with_authorization_an_agent_the_caller_sees_and_may_not_use_is_a_403(self, monkeypatch, edge, authorization):
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
         authorization(grants=GRANTS)
 
         response = _edge_client(principal=BOB).post(CHAT, json={"prompt": "hello", "session_id": "s1", "agent": "status"})
@@ -1226,9 +1220,9 @@ class TestThePrecheckBeforeTheQueue:
     @pytest.mark.parametrize("route", ["sse", "multipart", "json"])
     def test_the_403_is_answered_on_every_queue_route_with_nothing_enqueued(self, monkeypatch, edge, authorization, route):
         if route == "sse":
-            _configure(monkeypatch, mode="rest_sync", message_type="delta")
+            _configure(monkeypatch, mode="rest_streaming")
         else:
-            _configure(monkeypatch, mode="rest_async")
+            _configure(monkeypatch, mode="rest_polling")
         authorization(grants=GRANTS)
         fields = {"prompt": "hello", "session_id": "s1", "agent": "status"}
 
@@ -1243,7 +1237,7 @@ class TestThePrecheckBeforeTheQueue:
         assert _queued_bodies() == []
 
     def test_with_authorization_a_caller_with_a_level_is_enqueued_as_itself(self, monkeypatch, edge, authorization):
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
         authorization(grants=GRANTS)
 
         response = _edge_client(principal=ALICE).post(CHAT, json={"prompt": "hello", "session_id": "s1", "agent": "assistant"})
@@ -1253,7 +1247,7 @@ class TestThePrecheckBeforeTheQueue:
         assert (body["agent"], body["principal"]["subject"]) == ("assistant", "alice")
 
     def test_a_grant_does_not_put_an_agent_on_a_surface_it_is_kept_off(self, monkeypatch, edge, authorization):
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
         authorization(grants=GRANTS)  # alice holds a level on `internal`, which is on `a2a` only
 
         response = _edge_client(principal=ALICE).post(CHAT, json={"prompt": "hello", "session_id": "s1", "agent": "internal"})
@@ -1261,7 +1255,7 @@ class TestThePrecheckBeforeTheQueue:
         assert response.status_code == 404
 
     def test_a_request_nobody_authenticated_is_decided_as_the_anonymous_principal(self, monkeypatch, edge, authorization):
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
         authorization(grants=GRANTS)
         app = FastAPI()
         app.include_router(RequestHandler().get_router())  # mounted with no identity dependency at all
@@ -1273,7 +1267,7 @@ class TestThePrecheckBeforeTheQueue:
 
     @pytest.mark.parametrize("agent", ["ghost", "internal"], ids=["unknown", "kept-off-rest"])
     def test_it_is_refused_on_the_sse_path_before_the_stream_opens(self, monkeypatch, edge, agent):
-        _configure(monkeypatch, mode="rest_sync", message_type="delta")
+        _configure(monkeypatch, mode="rest_streaming")
 
         response = _edge_client().post(CHAT, json={"prompt": "hello", "session_id": "s1", "agent": agent})
 
@@ -1282,9 +1276,9 @@ class TestThePrecheckBeforeTheQueue:
         assert not response.headers["content-type"].startswith("text/event-stream")
         assert _queued_bodies() == []
 
-    @pytest.mark.parametrize("message_type", [None, "delta"], ids=["json", "sse"])
-    def test_a_body_carrying_user_id_is_a_400_before_the_agent_is_looked_up(self, monkeypatch, edge, message_type):
-        _configure(monkeypatch, mode="rest_sync", message_type=message_type)
+    @pytest.mark.parametrize("mode", ["rest", "rest_streaming"], ids=["json", "sse"])
+    def test_a_body_carrying_user_id_is_a_400_before_the_agent_is_looked_up(self, monkeypatch, edge, mode):
+        _configure(monkeypatch, mode=mode)
 
         response = _edge_client().post(CHAT, json={"prompt": "hello", "session_id": "s1", "agent": "ghost", "user_id": "u-1"})
 
@@ -1294,7 +1288,7 @@ class TestThePrecheckBeforeTheQueue:
         assert (edge.reads, _queued_bodies()) == ([], [])
 
     def test_the_multipart_route_refuses_it_too(self, monkeypatch, edge):
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
 
         response = _edge_client().post(RequestHandler.CHAT_MULTIPART_PATH, data={"prompt": "hello", "session_id": "s1", "agent": "ghost"})
 
@@ -1303,7 +1297,7 @@ class TestThePrecheckBeforeTheQueue:
 
     def test_a_surface_form_field_changes_nothing(self, monkeypatch, edge):
         # FastAPI drops a form field the route does not declare; the route's own `rest` stands.
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
         fields = {"prompt": "hello", "session_id": "s1", "agent": "internal", "surface": "a2a"}
 
         response = _edge_client().post(RequestHandler.CHAT_MULTIPART_PATH, data=fields)
@@ -1312,7 +1306,7 @@ class TestThePrecheckBeforeTheQueue:
         assert _queued_bodies() == []
 
     def test_no_file_is_saved_for_a_request_that_is_refused(self, monkeypatch, edge):
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
         saved = []
 
         async def _offload(self, body):
@@ -1327,7 +1321,7 @@ class TestThePrecheckBeforeTheQueue:
         assert saved == ["assistant"]
 
     def test_the_registry_is_read_once_for_a_request_and_off_the_event_loop(self, monkeypatch, edge):
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
         loop_thread = []
 
         async def _identity(request: Request):
@@ -1344,7 +1338,7 @@ class TestThePrecheckBeforeTheQueue:
         assert edge.threads.isdisjoint(loop_thread)
 
     def test_a_request_naming_no_agent_is_left_to_the_process_that_picks_the_default(self, monkeypatch, edge):
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
 
         response = _edge_client().post(CHAT, json={"prompt": "hello", "session_id": "s1"})
 
@@ -1355,7 +1349,7 @@ class TestThePrecheckBeforeTheQueue:
     def test_an_edge_that_knows_no_agent_leaves_the_decision_to_the_runner(self, monkeypatch, descriptor_only_registry):
         """A split deployment whose accepting process neither loads the agent modules nor shares a registry has
         nothing to judge a name by. It enqueued every request before the precheck existed, and still does."""
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
 
         with Runtime(InMemorySessionStore(), registry=descriptor_only_registry([])):
             response = _edge_client().post(CHAT, json={"prompt": "hello", "session_id": "s1", "agent": "assistant"})
@@ -1364,7 +1358,7 @@ class TestThePrecheckBeforeTheQueue:
         assert [body["agent"] for body in _queued_bodies()] == ["assistant"]
 
     def test_a_deferred_request_for_an_agent_its_caller_cannot_have_is_refused_before_the_queue(self, monkeypatch, edge):
-        _configure(monkeypatch, mode="rest_async")
+        _configure(monkeypatch, mode="rest_polling")
         schedule = {"at": "2999-01-01T00:00:00Z"}
 
         response = _edge_client().post(CHAT, json={"prompt": "hello", "session_id": "s1", "agent": "ghost", "schedule": schedule})
@@ -1374,7 +1368,7 @@ class TestThePrecheckBeforeTheQueue:
 
     def test_what_the_runner_would_run_is_what_the_edge_let_through(self, monkeypatch, kept_off_rest, workers):
         # Single process, nothing mocked: the same request answered by the edge and, for a served agent, by the runner.
-        _configure(monkeypatch, mode="rest_sync")
+        _configure(monkeypatch, mode="rest")
         with kept_off_rest:
             workers()
             client = _client()

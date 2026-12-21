@@ -2,7 +2,7 @@
 # Containerized Agents Deployment — scheduled and recurring chats
 # ---------------------------------------------------------------------------
 module "containerized_agents" {
-  source  = "yaalalabs/ak-containerized/aws"
+  source  = "open-agent-kernel/ak-containerized/aws"
   version = "0.10.2"
 
   providers            = { aws = aws, docker = docker }
@@ -39,7 +39,7 @@ module "containerized_agents" {
   create_dynamodb_memory_table = true
 
   # ---- Queue Mode ----
-  execution_mode = "rest_sync"
+  execution_mode = "rest"
 
   # ---- Scheduling ----
   # enable_scheduling provisions the EventBridge Scheduler schedule group and the execution role

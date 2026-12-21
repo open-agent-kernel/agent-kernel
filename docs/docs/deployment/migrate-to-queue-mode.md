@@ -58,9 +58,9 @@ Give the module the two new Lambdas, built like the request handler:
 
 ```hcl
 module "serverless_agents" {
-  source  = "yaalalabs/ak-serverless/aws"
+  source  = "open-agent-kernel/ak-serverless/aws"
   # ...
-  execution_mode                 = "rest_sync"
+  execution_mode                 = "rest"
   create_dynamodb_response_store = true
 
   request_handler = {
@@ -168,13 +168,13 @@ execution:
     type: sqs            # servicebus on Azure, pubsub on GCP
   response_store:
     type: dynamodb       # or redis / valkey; SSE streaming over REST needs redis or valkey
-    retry_count: 25      # rest_sync waits up to retry_count * delay seconds for the reply
+    retry_count: 25      # rest waits up to retry_count * delay seconds for the reply
     delay: 1
 ```
 
-`execution.mode` defaults to `rest_sync`, so set it only for `rest_async`, `async` (WebSocket) or
-`realtime`. With `rest_sync` behind AWS API Gateway, keep `retry_count * delay` under the gateway's
-29-second limit.
+`execution.mode` defaults to `rest`, so set it only for `rest_streaming`, `rest_polling`, `websocket`,
+`websocket_streaming` or `realtime`, and give the module's `execution_mode` the same name. With `rest`
+behind AWS API Gateway, keep `retry_count * delay` under the gateway's 29-second limit.
 
 The AWS Lambda request handler refuses to start without an input queue URL and a response store, so a
 missing setting fails the first cold start, not a user's request.
@@ -239,7 +239,7 @@ if __name__ == "__main__":
     AgentRunner.run()
 ```
 
-WebSocket mode on ECS (`execution.mode: async`): the web tier runs `AWSWebsocketAPI.run()` (from
+WebSocket modes on ECS (`execution.mode: websocket` or `websocket_streaming`): the web tier runs `AWSWebsocketAPI.run()` (from
 `agentkernel.aws`), which hands `RESTGateway` the API Gateway push client, and the agent runner
 `AgentRunner.run()`. `RESTGateway.run()` alone would ask for `websocket_api.push_auth_token` and refuse to start.
 
@@ -293,7 +293,7 @@ The web tier logs a warning at startup when it serves threads, AG-UI, A2A or age
 - A request that fails in the agent runner is retried from the queue, up to the queue's
   `input_queue_max_receive_count`, and then answered with an error (and copied to a dead-letter queue when you create
   one with `input_queue_create_dlq`).
-- `rest_async` becomes available: the client submits a request and polls for the reply, for runs that
+- `rest_polling` becomes available: the client submits a request and polls for the reply, for runs that
   outlast API Gateway's 29 seconds.
 - Every surface behaves the same way: messaging integrations, A2A, MCP, threads and AG-UI already ran on
   the queue.
@@ -312,7 +312,7 @@ The agent runner deletes a request from the queue only after it has sent the rep
 between (a timeout, a deployment that replaces it, a crash), the queue delivers the request again and the
 agent runs again: the conversation records the turn twice, and tools with side effects run twice. Direct
 mode never redelivered, so a deployment that moves from it meets this for the first time. The fix is
-tracked in [#440](https://github.com/yaalalabs/agent-kernel/issues/440).
+tracked in [#440](https://github.com/open-agent-kernel/agent-kernel/issues/440).
 
 Until then:
 

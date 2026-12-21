@@ -53,7 +53,7 @@ locals {
 # VNet Module (creates new VNet if not provided)
 module "vnet" {
   count                = var.vnet_id == null ? 1 : 0
-  source               = "yaalalabs/ak-common/azurerm//modules/vnet"
+  source               = "open-agent-kernel/ak-common/azurerm//modules/vnet"
   version              = "0.10.2"
   resource_group_name  = var.vnet_resource_group_name == null ? var.resource_group_name : var.vnet_resource_group_name
   location             = var.region
@@ -66,7 +66,7 @@ module "vnet" {
 
 # Redis: the response store the edge waits on, and the session store when config.yaml selects redis
 module "redis" {
-  source                   = "yaalalabs/ak-common/azurerm//modules/redis"
+  source                   = "open-agent-kernel/ak-common/azurerm//modules/redis"
   region                         = var.region
   version                  = "0.10.2"
   prefix                   = var.prefix
@@ -91,7 +91,7 @@ moved {
 # CosmosDB Module
 module "cosmos" {
   count                          = var.create_cosmosdb_cluster == true ? 1 : 0
-  source                         = "yaalalabs/ak-common/azurerm//modules/cosmos"
+  source                         = "open-agent-kernel/ak-common/azurerm//modules/cosmos"
   region                         = var.region
   version                        = "0.10.2"
   prefix                         = var.prefix
@@ -112,7 +112,7 @@ module "cosmos" {
 
 # Docker Image Module (ACR)
 module "docker_image" {
-  source              = "yaalalabs/ak-common/azurerm//modules/acr"
+  source              = "open-agent-kernel/ak-common/azurerm//modules/acr"
   version             = "0.10.2"
   enabled             = true
   prefix              = var.prefix

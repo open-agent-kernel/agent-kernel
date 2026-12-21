@@ -5,7 +5,7 @@
 #   service Pub/Sub pushes each request to. It runs the agents and publishes the reply.
 # Both scale to zero. Memorystore is created as the reply store.
 module "serverless_agents" {
-  source  = "yaalalabs/ak-serverless/google"
+  source  = "open-agent-kernel/ak-serverless/google"
   version = "0.10.2"
 
   providers = { google = google, google-beta = google-beta, docker = docker }
@@ -17,7 +17,7 @@ module "serverless_agents" {
   container_port       = 8000
   memory               = "512Mi"
   product_display_name = "AK OpenAI Queue Mode Example"
-  execution_mode       = "rest_sync"
+  execution_mode       = "rest"
 
   # A request waits for its reply, which includes a cold start of the runner after a quiet spell.
   # config.yaml's response store waits up to 100 s, inside this 110 s gateway deadline.

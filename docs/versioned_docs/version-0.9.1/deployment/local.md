@@ -7,7 +7,7 @@ sidebar_position: 2
 :::warning Direct mode is removed in a later release
 A later release of Agent Kernel runs every agent behind a queue: direct mode, the `queue_mode`
 Terraform variable, `RESTAPI.run()` and `IOHandler` are removed. See
-[Migrate to queue mode](https://kernel.yaala.ai/docs/next/deployment/migrate-to-queue-mode).
+[Migrate to queue mode](https://openagentkernel.ai/docs/next/deployment/migrate-to-queue-mode).
 :::
 
 Run Agent Kernel locally for development and testing.
@@ -94,7 +94,7 @@ broker (SQS on AWS; Kafka/NATS on-prem or Kubernetes via the
 [Helm chart](./onprem-kubernetes)) purely by configuration. See the
 [Queue Mode Guide](../advanced/queue-mode-guide#running-queue-mode-locally-in_memory) for the
 config knobs and
-[`examples/api/openai`](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/api/openai)
+[`examples/api/openai`](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/api/openai)
 for curl walkthroughs of all three modes.
 
 ### Async REST locally

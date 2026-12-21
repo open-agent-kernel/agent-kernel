@@ -3,7 +3,7 @@
 # ---------------------------------------------------------------------------
 module "containerized_agents" {
   # When using from registry:
-  source  = "yaalalabs/ak-containerized/aws"
+  source  = "open-agent-kernel/ak-containerized/aws"
   version = "0.10.2"
 
   providers            = { aws = aws, docker = docker }
@@ -35,7 +35,7 @@ module "containerized_agents" {
   create_dynamodb_memory_table = true
 
   # ---- Queue Mode ----
-  execution_mode = "rest_sync" # "rest_sync" | "rest_async"
+  execution_mode = "rest" # "rest" | "rest_streaming" | "rest_polling"
 
   # ---- Secret Resolution ----
   # Grants ssm:GetParameter on /ak/<prefix>/* and injects AK_SECRET__PREFIX, so the agent runner

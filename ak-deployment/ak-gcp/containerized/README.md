@@ -68,7 +68,7 @@ provider "docker" {
 }
 
 module "container_app" {
-  source    = "yaalalabs/ak-containerized/google"
+  source    = "open-agent-kernel/ak-containerized/google"
   version   = "0.8.1"
   providers = { google = google, google-beta = google-beta, docker = docker }
 
@@ -82,7 +82,7 @@ module "container_app" {
 
 ```hcl
 module "container_app" {
-  source    = "yaalalabs/ak-containerized/google"
+  source    = "open-agent-kernel/ak-containerized/google"
   providers = { google = google, google-beta = google-beta, docker = docker }
 
   project_id           = "my-gcp-project"
@@ -146,7 +146,7 @@ output "service_url" {
 
 ```hcl
 module "container_app_redis" {
-  source = "yaalalabs/ak-containerized/google"
+  source = "open-agent-kernel/ak-containerized/google"
 
   project_id           = "my-gcp-project"
   region               = "us-central1"
@@ -175,7 +175,7 @@ module "container_app_redis" {
 
 ```hcl
 module "container_app_firestore" {
-  source = "yaalalabs/ak-containerized/google"
+  source = "open-agent-kernel/ak-containerized/google"
 
   project_id           = "my-gcp-project"
   region               = "us-central1"
@@ -205,7 +205,7 @@ module "container_app_firestore" {
 
 ```hcl
 module "container_app_vpc" {
-  source = "yaalalabs/ak-containerized/google"
+  source = "open-agent-kernel/ak-containerized/google"
 
   project_id           = "my-gcp-project"
   region               = "us-central1"
@@ -235,7 +235,7 @@ module "container_app_vpc" {
 
 ```hcl
 module "production_app" {
-  source = "yaalalabs/ak-containerized/google"
+  source = "open-agent-kernel/ak-containerized/google"
 
   project_id           = "enterprise-gcp-project"
   region               = "us-central1"
@@ -294,7 +294,7 @@ Cloud Run's maximum (60 minutes), so a long run is never cut off.
 
 ```hcl
 module "queued_agents" {
-  source = "yaalalabs/ak-containerized/google"
+  source = "open-agent-kernel/ak-containerized/google"
 
   project_id   = "my-gcp-project"
   region       = "us-central1"
@@ -302,7 +302,7 @@ module "queued_agents" {
   package_path = "${path.module}/dist"
 
   # Memorystore is always created as the response store
-  execution_mode = "rest_sync" # or rest_async (POST, then poll GET on the chat endpoint)
+  execution_mode = "rest" # or rest_polling (POST, then poll GET on the chat endpoint)
 
   agent_runner = {
     # Same image as the edge, its own entry point: runner() calls CloudRunAgentRunner.run()
@@ -325,7 +325,7 @@ execution:
     type: redis
 ```
 
-`async` (WebSocket) and `realtime` modes are not supported: their replies are pushed to one
+the websocket and `realtime` modes are not supported: their replies are pushed to one
 instance, and Cloud Run instances are not individually addressable. Enable the
 `pubsub.googleapis.com` API first.
 
@@ -343,7 +343,7 @@ Without a shared store, requests that carry files get a 400; text chats still wo
 warning at startup. API Gateway accepts request bodies up to 32 MB, above the default 10 MB `api.max_file_size`.
 
 The single-service deployment, where the agents ran inside this service, is gone. To move one, see
-[Migrate to queue mode](https://kernel.yaala.ai/docs/deployment/migrate-to-queue-mode).
+[Migrate to queue mode](https://openagentkernel.ai/docs/deployment/migrate-to-queue-mode).
 
 ## 📥 Inputs
 
@@ -474,8 +474,7 @@ When `authorizer` is set, API Gateway validates JWT tokens in every request befo
 
 | Name | Description | Type | Default | Required |
 |------|-------------|------|---------|:--------:|
-| `execution_mode` | `rest_sync` or `rest_async` (adds `GET` on the chat endpoint for polling). Injected as `AK_EXECUTION__MODE` | `string` | `"rest_sync"` | no |
-| `message_type` | `complete`, or `delta` for SSE under `rest_sync`. Injected as `AK_EXECUTION__MESSAGE_TYPE` when set | `string` | `null` | no |
+| `execution_mode` | `rest`, `rest_streaming` (SSE) or `rest_polling` (adds `GET` on the chat endpoint for polling). Injected as `AK_EXECUTION__MODE` | `string` | `"rest"` | no |
 | `queue_config` | `input_queue_max_receive_count` / `output_queue_max_receive_count` (deliveries before a message is permanently failed and copied to its dead-letter topic) and `batch_size` (messages per pull) | `object` | `{ 5, 5, 1 }` | no |
 | `agent_runner` | Agent-runner service: `cpu`, `memory`, `min_instance_count` (0 scales to zero), `max_instance_count`, `concurrency` (agent runs per instance), `package_path` / `image_uri` (else the edge's image), `command`, `args`, `environment_variables`. Needs its own image or a `command` | `object` | `{}` | no |
 
@@ -749,7 +748,7 @@ locals {
 }
 
 module "api" {
-  source = "yaalalabs/ak-containerized/google"
+  source = "open-agent-kernel/ak-containerized/google"
 
   # ... other config
   cpu                       = local.env_config.cpu

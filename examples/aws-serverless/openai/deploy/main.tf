@@ -4,7 +4,7 @@
 # Lambda security groups (request_handler/agent_runner/response_handler) — see
 # docs/specs/716-reuse-sg-in-integration-test-pipeline.
 module "serverless_agents" {
-  source  = "yaalalabs/ak-serverless/aws"
+  source  = "open-agent-kernel/ak-serverless/aws"
   version = "0.10.2"
 
   providers = { aws = aws, docker = docker }
@@ -16,7 +16,7 @@ module "serverless_agents" {
   is_production        = var.is_production
 
   # Execution mode
-  execution_mode = "rest_sync"
+  execution_mode = "rest"
 
   # Secret resolution: grants ssm:GetParameter on /ak/<prefix>/* and injects AK_SECRET__PREFIX, so the
   # agent runner resolves OPENAI_API_KEY from /ak/<prefix>/openai_api_key (config.yaml `secret:` block)

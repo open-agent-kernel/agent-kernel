@@ -18,14 +18,14 @@ from agentkernel.identity import IdentityProviderFactory
 U1 = Principal(subject="u1", provider="static", namespace="static")
 
 
-def _fake_config(mode=ExecutionMode.REST_SYNC, message_type=None):
+def _fake_config(mode=ExecutionMode.REST):
     """Minimal AKConfig stand-in exposing only what the WS handlers/register read."""
     return SimpleNamespace(
         websocket_api=SimpleNamespace(
             endpoint_url="https://abc.execute-api.us-east-1.amazonaws.com/prod",
             connection_table=SimpleNamespace(table_name="ak-connections", ttl=3600),
         ),
-        execution=_ExecutionConfig(mode=mode, message_type=message_type),
+        execution=_ExecutionConfig(mode=mode),
         identity=None,
         registry=None,
         authorization=None,
@@ -327,11 +327,11 @@ def test_get_default_handlers_builds_two_carrying_all_routes(static_identity):
 
 
 @pytest.mark.asyncio
-async def test_handle_chat_enqueues_under_delta_too(monkeypatch):
-    """The chat route enqueues whatever execution.message_type is; the Response Handler pushes the chunks."""
+async def test_handle_chat_enqueues_under_a_streaming_mode_too(monkeypatch):
+    """The chat route enqueues whatever execution.mode is, a streaming one included; the Response Handler pushes the chunks."""
 
     def _fake_config_queue_stream():
-        cfg = _fake_config(mode=ExecutionMode.ASYNC, message_type="delta")
+        cfg = _fake_config(mode=ExecutionMode.WEBSOCKET_STREAMING)
         cfg.execution.queues.input.url = "https://sqs.test/input"
         return cfg
 

@@ -30,12 +30,11 @@ locals {
       # Both tiers must agree on the reply shape the edge's route expects.
       AK_EXECUTION__MODE = var.execution_mode
     },
-    var.message_type != null ? { AK_EXECUTION__MESSAGE_TYPE = var.message_type } : {},
   )
 }
 
 module "pubsub" {
-  source = "yaalalabs/ak-common/google//modules/pubsub"
+  source = "open-agent-kernel/ak-common/google//modules/pubsub"
 
   project_id                     = var.project_id
   prefix                         = var.prefix
@@ -59,7 +58,7 @@ moved {
 # The runner's own image, when it is packaged separately. Its own prefix: the Artifact Registry
 # repository is named after the prefix.
 module "agent_runner_docker_image" {
-  source = "yaalalabs/ak-common/google//modules/artifact-registry"
+  source = "open-agent-kernel/ak-common/google//modules/artifact-registry"
   count  = var.agent_runner.package_path != null ? 1 : 0
 
   project_id  = var.project_id
@@ -69,7 +68,7 @@ module "agent_runner_docker_image" {
 }
 
 module "agent_runner" {
-  source = "yaalalabs/ak-common/google//modules/agent-runner"
+  source = "open-agent-kernel/ak-common/google//modules/agent-runner"
 
   project_id            = var.project_id
   region                = var.region

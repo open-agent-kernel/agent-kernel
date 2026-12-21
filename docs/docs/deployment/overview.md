@@ -55,33 +55,33 @@ graph TB
 
 ## Execution Modes
 
-Independently of *where* you deploy, `execution.mode` selects *how* requests are processed and replies delivered, and `execution.message_type` (`AK_EXECUTION__MESSAGE_TYPE`) selects whether a reply arrives whole (`complete`) or as one message per chunk (`delta`). Chat execution always runs on the [queue pipeline](../architecture/overview#the-queue-execution-pipeline): in-process with the default `in_memory` transport on every server flavor, over durable SQS queues on AWS Lambda/ECS, over Pub/Sub on GCP Cloud Run, over Service Bus on Azure Container Apps, or over Kafka/NATS on-prem or Kubernetes via the [Helm chart](./onprem-kubernetes). WebSocket delivery runs on API Gateway on AWS and on the pipeline's own [WebSocket gateway tier](../advanced/queue-mode-guide#websocket-delivery-on-the-pipeline-async) everywhere else. Upgrading a deployment from an earlier release? See [Migrate to Queue Mode](./migrate-to-queue-mode).
+Independently of *where* you deploy, `execution.mode` selects *how* requests are processed and replies delivered — one name per reply mode, covering both the transport and whether the reply arrives whole or as one message per chunk. Chat execution always runs on the [queue pipeline](../architecture/overview#the-queue-execution-pipeline): in-process with the default `in_memory` transport on every server flavor, over durable SQS queues on AWS Lambda/ECS, over Pub/Sub on GCP Cloud Run, over Service Bus on Azure Container Apps, or over Kafka/NATS on-prem or Kubernetes via the [Helm chart](./onprem-kubernetes). WebSocket delivery runs on API Gateway on AWS and on the pipeline's own [WebSocket gateway tier](../advanced/queue-mode-guide#websocket-delivery-on-the-pipeline) everywhere else. Upgrading a deployment from an earlier release? See [Migrate to Queue Mode](./migrate-to-queue-mode).
 
-| Mode | Message type | Transport | How the client gets the reply | Queues | Response store | Supported on |
-|------|--------------|-----------|-------------------------------|--------|----------------|--------------|
-| `rest_sync` (also when `mode` is unset) | `complete` (default) | HTTP | JSON on the same connection (server awaits the store internally) | `in_memory` / SQS FIFO / Kafka / NATS / Pub/Sub / Service Bus | In-memory / DynamoDB / Redis / Valkey | All server flavors (in-process); AWS Lambda, AWS ECS (SQS); GCP Cloud Run (Pub/Sub); Azure Container Apps (Service Bus); Kubernetes (Kafka/NATS/SQS) |
-| `rest_sync` (also when `mode` is unset) | `delta` | SSE | One `StreamChunk` per stream event as they are generated, ending with the done chunk | Any transport | Must stream chunks: `in_memory` (one process), `redis` or `valkey` (any transport) | REST API surfaces; not AWS Lambda or the ECS IO container |
-| `rest_async` | `complete` only | HTTP | `202 ACCEPTED` + `request_id`, client polls | `in_memory` / SQS FIFO / Kafka / NATS / Pub/Sub / Service Bus | In-memory / DynamoDB / Redis / Valkey | All server flavors (in-process); AWS Lambda, AWS ECS (SQS); GCP Cloud Run (Pub/Sub); Azure Container Apps (Service Bus); Kubernetes (Kafka/NATS/SQS) |
-| `async` | `complete` (default) | WebSocket | Single `CHAT_RESPONSE` push when the agent finishes | Any transport | Not used | AWS Lambda, AWS ECS (API Gateway); Kubernetes and self-hosted (the pipeline's gateway tier) |
-| `async` | `delta` | WebSocket | One `STREAM_CHUNK` per stream event, ending with `done: true` | Any transport | Not used | AWS Lambda, AWS ECS (API Gateway); Kubernetes and self-hosted (the pipeline's gateway tier) |
+| Mode | Transport | How the client gets the reply | Queues | Response store | Supported on |
+|------|-----------|-------------------------------|--------|----------------|--------------|
+| `rest` (also when `mode` is unset) | HTTP | JSON on the same connection (server awaits the store internally) | `in_memory` / SQS FIFO / Kafka / NATS / Pub/Sub / Service Bus | In-memory / DynamoDB / Redis / Valkey | All server flavors (in-process); AWS Lambda, AWS ECS (SQS); GCP Cloud Run (Pub/Sub); Azure Container Apps (Service Bus); Kubernetes (Kafka/NATS/SQS) |
+| `rest_streaming` | SSE | One `StreamChunk` per stream event as they are generated, ending with the done chunk | Any transport | Must stream chunks: `in_memory` (one process), `redis` or `valkey` (any transport) | REST API surfaces; not AWS Lambda or the ECS IO container |
+| `rest_polling` | HTTP | `202 ACCEPTED` + `request_id`, client polls | `in_memory` / SQS FIFO / Kafka / NATS / Pub/Sub / Service Bus | In-memory / DynamoDB / Redis / Valkey | All server flavors (in-process); AWS Lambda, AWS ECS (SQS); GCP Cloud Run (Pub/Sub); Azure Container Apps (Service Bus); Kubernetes (Kafka/NATS/SQS) |
+| `websocket` | WebSocket | Single `CHAT_RESPONSE` push when the agent finishes | Any transport | Not used | AWS Lambda, AWS ECS (API Gateway); Kubernetes and self-hosted (the pipeline's gateway tier) |
+| `websocket_streaming` | WebSocket | One `STREAM_CHUNK` per stream event, ending with `done: true` | Any transport | Not used | AWS Lambda, AWS ECS (API Gateway); Kubernetes and self-hosted (the pipeline's gateway tier) |
 
-`rest_async` with `delta` is rejected when the configuration loads. `execution.mode: stream` was removed: for SSE over REST use `rest_sync` with `message_type: delta`; for chunks over WebSocket use `async` with `message_type: delta`. SSE on a broker transport (SQS, Kafka, NATS, Pub/Sub, Service Bus) needs a shared response store that can stream chunks: `redis` or `valkey` (DynamoDB cannot).
+`execution.mode: stream` was removed: for SSE over REST use `rest_streaming`; for chunks over WebSocket use `websocket_streaming`. SSE on a broker transport (SQS, Kafka, NATS, Pub/Sub, Service Bus) needs a shared response store that can stream chunks: `redis` or `valkey` (DynamoDB cannot).
 
 :::note
-AWS ECS supports `execution_mode = "async"` with `message_type = "delta"` for WebSocket streaming: `AgentRunner.run()` dispatches to `StreamAgentRunner`, which fans out one Output Queue message per chunk instead of one for the full reply. See [AWS Containerized](./aws-containerized) for details.
+AWS ECS supports `execution_mode = "websocket_streaming"` for WebSocket streaming: `AgentRunner.run()` dispatches to `StreamAgentRunner`, which fans out one Output Queue message per chunk instead of one for the full reply. See [AWS Containerized](./aws-containerized) for details.
 :::
 
 **Protocol support by flavor:**
 
-| Flavor | JSON REST | SSE streaming | WebSocket (async + streaming) | Queue mode |
+| Flavor | JSON REST | SSE streaming | WebSocket (`websocket`, `websocket_streaming`) | Queue mode |
 |--------|-----------|---------------|-------------------------------|------------|
 | Local REST API / self-hosted | ✅ | ✅ | - | ✅ in-process (`in_memory`) |
 | AWS Lambda | ✅ | - (use WebSocket) | ✅ | ✅ SQS |
-| AWS ECS Fargate | ✅ | - | ✅ (`async`, `complete` or `delta`) | ✅ SQS |
+| AWS ECS Fargate | ✅ | - | ✅ (`websocket`, `websocket_streaming`) | ✅ SQS |
 | Azure Functions | ✅ | - | - | - (per-invocation, inline) |
 | Azure Container Apps | ✅ | ✅ | - | ✅ Service Bus |
 | GCP Cloud Run (both flavors) | ✅ | ✅ | - | ✅ Pub/Sub |
-| Kubernetes (Helm chart) | ✅ | - | ✅ (`async`, `complete` or `delta`, ws-gateway tier) | ✅ NATS / Kafka / SQS |
+| Kubernetes (Helm chart) | ✅ | - | ✅ (`websocket`, `websocket_streaming`, ws-gateway tier) | ✅ NATS / Kafka / SQS |
 
 :::info
 SSE streaming is served by the built-in FastAPI server that `RESTGateway` runs, so it is available anywhere that server runs (local, Azure Container Apps, GCP Cloud Run). AWS Lambda delivers streaming over **WebSocket** instead, since API Gateway REST endpoints don't support SSE responses from standard Lambda integrations.
@@ -120,8 +120,8 @@ graph LR
     AR --> OQ[/Output Queue<br/>SQS FIFO/]
     OQ --> RSH[Response Handler]
     RSH --> RS[(Response Store)]
-    RS -.->|rest_sync / rest_async| RH
-    RSH -.->|"async (API Gateway on AWS, ws-gateway on Kubernetes)"| WS[WebSocket push]
+    RS -.->|rest / rest_polling| RH
+    RSH -.->|"websocket / websocket_streaming (API Gateway on AWS, ws-gateway on Kubernetes)"| WS[WebSocket push]
 
     style RH fill:#FF5E32,stroke:#fff,stroke-width:2px,color:#02284F
     style AR fill:#FF5E32,stroke:#fff,stroke-width:2px,color:#02284F
@@ -133,7 +133,7 @@ graph LR
 | Request handler | `RequestHandler` on the rest-api thread | Request Handler Lambda | `RequestHandler` thread in the IO container | `RequestHandler` thread in the rest-gateway Deployment |
 | Agent runner | `AgentRunner` worker threads (same process) | Agent Runner Lambda (SQS event source mapping) | `AgentRunner` service, a pool of long-poll consumer threads | `AgentRunner` consumer threads in the agent-runner Deployment |
 | Response handler | `ResponseHandler` worker thread (same process) | Response Handler Lambda | `ResponseHandler` thread pool in the IO container | `ResponseHandler` thread pool in the rest-gateway Deployment |
-| Reply delivery | Response store (in-memory), or SSE bridging (`rest_sync` + `delta`) | Response store, or WebSocket push (`async`) | Response store, or WebSocket push (`async`) | Response store (Valkey/Redis), or ws-gateway push (`async`) |
+| Reply delivery | Response store (in-memory), or SSE bridging (`rest_streaming`) | Response store, or WebSocket push (`websocket`) | Response store, or WebSocket push (`websocket`) | Response store (Valkey/Redis), or ws-gateway push (`websocket`, `websocket_streaming`) |
 | Scaling | `no_of_consumers` threads | Automatic per SQS batch | Backlog-per-task target tracking | KEDA on queue depth (Kafka lag / NATS pending / SQS length) |
 
 See [AWS Serverless](./aws-serverless), [AWS Containerized](./aws-containerized), [On-Prem / Kubernetes](./onprem-kubernetes), and the [Queue Mode Guide](../advanced/queue-mode-guide) for full component walkthroughs.
@@ -189,7 +189,7 @@ terraform init && terraform apply
 
 - ECS Fargate + Application Load Balancer
 - Optional two-container scalable queue mode with backlog-based auto-scaling
-- Optional WebSocket mode (`async`, with `message_type` `complete` or `delta`) for real-time, connection-based interactions
+- Optional WebSocket modes (`websocket`, `websocket_streaming`) for real-time, connection-based interactions
 - Consistent performance, lower latency
 
 [Learn more →](./aws-containerized)
@@ -253,11 +253,11 @@ terraform init && terraform apply
 Uses the OAK Helm chart.
 
 ```bash
-helm install ak oci://ghcr.io/yaalalabs/charts/agent-kernel --version 0.10.2 -f values-<flavor>.yaml
+helm install ak oci://ghcr.io/open-agent-kernel/charts/agent-kernel --version 0.10.2 -f values-<flavor>.yaml
 ```
 
 - rest-gateway + agent-runner Deployments over Kafka/NATS JetStream (or SQS on EKS)
-- Optional WebSocket gateway tier (`async`, `complete` or `delta`), KEDA queue-depth autoscaling
+- Optional WebSocket gateway tier (`websocket`, `websocket_streaming`), KEDA queue-depth autoscaling
 - Baremetal, EKS, and dev/micro-cluster flavors as values files
 
 [Learn more →](./onprem-kubernetes)
@@ -268,7 +268,7 @@ helm install ak oci://ghcr.io/yaalalabs/charts/agent-kernel --version 0.10.2 -f 
 - **Small web app** → **REST API**: simple, self-hosted
 - **Variable traffic on AWS** → **AWS Lambda**: auto-scales, pay per use; the agent runs in its own Lambda behind SQS, which absorbs bursts and retries failures
 - **High traffic / long-running agents on AWS** → **AWS ECS**: consistent performance, backlog-based auto-scaling
-- **Real-time UX on AWS** → **WebSocket mode** (`async`): `message_type: complete` for push delivery, `delta` for token streaming: both on Lambda or ECS
+- **Real-time UX on AWS** → **WebSocket modes**: `websocket` for push delivery, `websocket_streaming` for token streaming: both on Lambda or ECS
 - **Variable traffic on Azure** → **Azure Functions**; **high traffic** → **Azure Container Apps** (KEDA scaling, SSE streaming)
 - **Variable traffic on GCP** → **Cloud Run scale-to-zero**; **high traffic** → **Cloud Run always-on**: both run queue mode over Pub/Sub by default, with the agents in their own push-driven service
 - **On-prem, existing Kubernetes, or cloud-portable** → **the Helm chart**: NATS-backed queue mode with KEDA autoscaling; Kafka where the organization standardizes on it

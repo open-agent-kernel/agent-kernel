@@ -50,7 +50,7 @@ def test_in_memory_with_no_arguments_starts_the_single_process_pipeline(monkeypa
     assert calls == [("rest_gateway", {"handlers": None})]
 
 
-@pytest.mark.parametrize("mode", [None, ExecutionMode.REST_SYNC, ExecutionMode.REST_ASYNC])
+@pytest.mark.parametrize("mode", [None, ExecutionMode.REST, ExecutionMode.REST_POLLING])
 def test_a_broker_transport_starts_the_web_tier_only(monkeypatch, calls, mode):
     _configure(monkeypatch, "pubsub", mode)
 
@@ -87,7 +87,7 @@ def test_no_registered_routes_adds_nothing(monkeypatch, calls):
     assert [name for name, _ in calls] == ["rest_gateway"]
 
 
-@pytest.mark.parametrize("mode", [ExecutionMode.ASYNC, ExecutionMode.REALTIME])
+@pytest.mark.parametrize("mode", [ExecutionMode.WEBSOCKET, ExecutionMode.REALTIME])
 def test_socket_modes_are_refused_on_a_broker_transport_before_anything_starts(monkeypatch, calls, mode):
     _configure(monkeypatch, "pubsub", mode)
 
@@ -99,7 +99,7 @@ def test_socket_modes_are_refused_on_a_broker_transport_before_anything_starts(m
 
 def test_socket_modes_on_in_memory_are_left_to_rest_gateway(monkeypatch, calls):
     """One process holds everything there; RESTGateway applies its own validator check."""
-    _configure(monkeypatch, "in_memory", ExecutionMode.ASYNC)
+    _configure(monkeypatch, "in_memory", ExecutionMode.WEBSOCKET)
 
     CloudRun.run()
 
@@ -164,11 +164,9 @@ class TestCloudRunAgentRunner:
         assert TestClient(CloudRunAgentRunner.build_app(self._Receiver())).get("/health").json() == {"status": "ok"}
 
     @staticmethod
-    def _configure_runner(monkeypatch, transport: str, mode=None, message_type=None, session_type="redis", credentials=None):
+    def _configure_runner(monkeypatch, transport: str, mode=None, session_type="redis", credentials=None):
         config = SimpleNamespace(
-            execution=_ExecutionConfig(
-                mode=mode, message_type=message_type, queues=_QueuesConfig(type=transport, pubsub={}, input={"max_receive_count": 4})
-            ),
+            execution=_ExecutionConfig(mode=mode, queues=_QueuesConfig(type=transport, pubsub={}, input={"max_receive_count": 4})),
             api=SimpleNamespace(host="127.0.0.1", port=8123),
             session=SimpleNamespace(type=session_type),
             identity=SimpleNamespace(credentials=credentials) if credentials is not None else None,
@@ -189,9 +187,11 @@ class TestCloudRunAgentRunner:
         monkeypatch.setattr("uvicorn.run", lambda **kwargs: captured.update(server=kwargs))
         return captured
 
-    @pytest.mark.parametrize("message_type, runner_class", [(None, AgentRunner), ("delta", StreamAgentRunner)], ids=["complete", "delta-sse"])
-    def test_run_serves_the_input_queue_with_the_runner_the_mode_needs(self, monkeypatch, served, message_type, runner_class):
-        self._configure_runner(monkeypatch, "pubsub", ExecutionMode.REST_SYNC, message_type)
+    @pytest.mark.parametrize(
+        "mode, runner_class", [(ExecutionMode.REST, AgentRunner), (ExecutionMode.REST_STREAMING, StreamAgentRunner)], ids=["rest", "rest_streaming"]
+    )
+    def test_run_serves_the_input_queue_with_the_runner_the_mode_needs(self, monkeypatch, served, mode, runner_class):
+        self._configure_runner(monkeypatch, "pubsub", mode)
 
         CloudRunAgentRunner.run()
 
@@ -207,7 +207,7 @@ class TestCloudRunAgentRunner:
             CloudRunAgentRunner.run()
         assert served == {}
 
-    @pytest.mark.parametrize("mode", [ExecutionMode.ASYNC, ExecutionMode.REALTIME])
+    @pytest.mark.parametrize("mode", [ExecutionMode.WEBSOCKET, ExecutionMode.REALTIME])
     def test_run_refuses_socket_modes(self, monkeypatch, served, mode):
         self._configure_runner(monkeypatch, "pubsub", mode)
         with pytest.raises(AKConfigError, match="not individually addressable"):

@@ -7,7 +7,7 @@ sidebar_position: 3
 :::warning Direct mode is removed in a later release
 A later release of Agent Kernel runs every agent behind a queue: direct mode, the `queue_mode`
 Terraform variable, `RESTAPI.run()` and `IOHandler` are removed. See
-[Migrate to queue mode](https://kernel.yaala.ai/docs/next/deployment/migrate-to-queue-mode).
+[Migrate to queue mode](https://openagentkernel.ai/docs/next/deployment/migrate-to-queue-mode).
 :::
 
 Deploy agents to AWS Lambda for auto-scaling, serverless execution.
@@ -185,7 +185,7 @@ uv pip install --force-reinstall --no-deps agentkernel[api,aws] --target=auth_di
 
 ### 2. Configure
 
-Refer to [Terraform modules](https://registry.terraform.io/modules/yaalalabs/ak-serverless/aws) for configuration details.
+Refer to [Terraform modules](https://registry.terraform.io/modules/open-agent-kernel/ak-serverless/aws) for configuration details.
 
 The module is provider-agnostic — it does not configure the `aws`/`docker` providers itself, so your root `main.tf` must configure them and pass them into the module explicitly:
 
@@ -207,7 +207,7 @@ provider "docker" {
 }
 
 module "serverless_agents" {
-  source    = "yaalalabs/ak-serverless/aws"
+  source    = "open-agent-kernel/ak-serverless/aws"
   version   = "0.8.1"
   providers = { aws = aws, docker = docker }
 
@@ -215,7 +215,7 @@ module "serverless_agents" {
 }
 ```
 
-See the [ak-aws/serverless module docs](https://github.com/yaalalabs/agent-kernel/tree/develop/ak-deployment/ak-aws/serverless#-providers) for details.
+See the [ak-aws/serverless module docs](https://github.com/open-agent-kernel/agent-kernel/tree/develop/ak-deployment/ak-aws/serverless#-providers) for details.
 
 ### 3. Deploy
 
@@ -517,7 +517,7 @@ The AWS Lambda entrypoint accepts both of the following payload shapes.
 }
 ```
 
-See [examples/aws-serverless/scalable-openai/lambda_request_handler.py](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-serverless/scalable-openai/lambda_request_handler.py) for the reference implementation.
+See [examples/aws-serverless/scalable-openai/lambda_request_handler.py](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-serverless/scalable-openai/lambda_request_handler.py) for the reference implementation.
 
 #### 2. Agent Runner
 
@@ -551,7 +551,7 @@ OpenAIModule([triage_agent, math_agent, history_agent])
 handler = ServerlessAgentRunner.handle
 ```
 
-See [examples/aws-serverless/scalable-openai/lambda_agent_runner.py](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-serverless/scalable-openai/lambda_agent_runner.py) for the reference implementation.
+See [examples/aws-serverless/scalable-openai/lambda_agent_runner.py](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-serverless/scalable-openai/lambda_agent_runner.py) for the reference implementation.
 
 > **STREAM mode**: When `execution.mode = stream`, use `ServerlessStreamAgentRunner` in place of `ServerlessAgentRunner`. The only difference is the import; the handler is the same. `ServerlessStreamAgentRunner` calls the chat service in streaming mode and sends each yielded token chunk as a **separate SQS message** to the output queue, each with a unique deduplication ID. The response handler then broadcasts each message individually to the WebSocket client.
 
@@ -566,7 +566,7 @@ OpenAIModule([triage_agent])
 handler = ServerlessStreamAgentRunner.handle
 ```
 
-See [examples/aws-serverless/streaming-openai/lambda_agent_runner.py](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-serverless/streaming-openai/lambda_agent_runner.py) for the reference implementation.
+See [examples/aws-serverless/streaming-openai/lambda_agent_runner.py](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-serverless/streaming-openai/lambda_agent_runner.py) for the reference implementation.
 
 #### 3. Response Handler
 
@@ -579,7 +579,7 @@ from agentkernel.aws import ResponseHandler
 handler = ResponseHandler.handle
 ```
 
-See [examples/aws-serverless/scalable-openai/lambda_response_handler.py](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-serverless/scalable-openai/lambda_response_handler.py) for the reference implementation.
+See [examples/aws-serverless/scalable-openai/lambda_response_handler.py](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-serverless/scalable-openai/lambda_response_handler.py) for the reference implementation.
 
 #### 4. WebSocket Connection Handler (for async/stream WebSocket modes)
 
@@ -606,7 +606,7 @@ class CustomAuthTokenValidator(AuthValidator):
 handler = WebsocketConnectionHandler.set_auth_validator(CustomAuthTokenValidator()).handler
 ```
 
-See [examples/aws-serverless/websocket-openai/lambda_ws_connection_handler.py](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-serverless/websocket-openai/lambda_ws_connection_handler.py) for the async mode reference implementation, and [examples/aws-serverless/streaming-openai/lambda_ws_connection_handler.py](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-serverless/streaming-openai/lambda_ws_connection_handler.py) for the stream mode reference implementation.
+See [examples/aws-serverless/websocket-openai/lambda_ws_connection_handler.py](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-serverless/websocket-openai/lambda_ws_connection_handler.py) for the async mode reference implementation, and [examples/aws-serverless/streaming-openai/lambda_ws_connection_handler.py](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-serverless/streaming-openai/lambda_ws_connection_handler.py) for the stream mode reference implementation.
 
 ### Lambda Package Creation
 
@@ -758,7 +758,7 @@ response_handler = {
 }
 ```
 
-This pattern is recommended for production: build and upload artifacts in CI/CD, then run `terraform apply` without any local build step. See [examples/aws-serverless/scalable-openai](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-serverless/scalable-openai) for a complete working example.
+This pattern is recommended for production: build and upload artifacts in CI/CD, then run `terraform apply` without any local build step. See [examples/aws-serverless/scalable-openai](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-serverless/scalable-openai) for a complete working example.
 
 ### Updating S3Zip code on redeploy
 
@@ -1091,7 +1091,7 @@ In your Terraform configuration, you can customize WebSocket routes:
 
 ```hcl
 module "websocket_deployment" {
-  source = "yaalalabs/ak-serverless/aws"
+  source = "open-agent-kernel/ak-serverless/aws"
   
   execution_mode = "async"
   
@@ -1264,7 +1264,7 @@ For the application side see the [Scheduling guide](../advanced/scheduling.md).
 Memory: 512 MB
 Timeout: 30
 
-Refer to [Terraform modules](https://registry.terraform.io/modules/yaalalabs/ak-serverless/aws) to update the configurations.
+Refer to [Terraform modules](https://registry.terraform.io/modules/open-agent-kernel/ak-serverless/aws) to update the configurations.
 
 
 ### Cold Start Mitigation
@@ -1381,7 +1381,7 @@ export AK_SESSION__DYNAMODB__TABLE_NAME=agent-kernel-sessions
 - **Point-in-time recovery (PITR)** - Restore to any second in last 35 days
 
 :::tip
-For detailed DynamoDB session configuration and best practices, see the [Session Management](https://github.com/yaalalabs/agent-kernel/tree/develop/docs/docs/core-concepts/session.md) documentation.
+For detailed DynamoDB session configuration and best practices, see the [Session Management](https://github.com/open-agent-kernel/agent-kernel/tree/develop/docs/docs/core-concepts/session.md) documentation.
 :::
 - **Continuous backups** - Automatic and continuous
 - **99.999% availability SLA** - Five nines uptime
@@ -1415,7 +1415,7 @@ For detailed DynamoDB session configuration and best practices, see the [Session
 - ⚠️ Higher latency (cold starts)
 - ⚠️ 15-minute execution limit
 
-[Learn more about fault tolerance →](https://github.com/yaalalabs/agent-kernel/tree/develop/docs/docs/core-concepts/fault-tolerance.md)
+[Learn more about fault tolerance →](https://github.com/open-agent-kernel/agent-kernel/tree/develop/docs/docs/core-concepts/fault-tolerance.md)
 
 ## Session Storage
 
@@ -1490,10 +1490,10 @@ CloudWatch metrics automatically available:
 
 | Example | Mode | Queues | Description |
 |---------|------|--------|-------------|
-| [scalable-openai](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-serverless/scalable-openai) | `rest_sync` / `rest_async` | Yes | REST API with SQS-backed queue processing |
-| [websocket-openai](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-serverless/websocket-openai) | `async` | Yes | Full-response WebSocket delivery |
-| [streaming-openai](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-serverless/streaming-openai) | `stream` | Yes | Event streaming over WebSocket with `ServerlessStreamAgentRunner` |
-| [openai](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-serverless/openai) | `rest_sync` | No | Simple single-Lambda REST deployment |
-| [schedule-openai](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-serverless/schedule-openai) | `rest_sync` | Yes | Deferred and recurring chats on EventBridge Scheduler with a DynamoDB schedule store |
+| [scalable-openai](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-serverless/scalable-openai) | `rest_sync` / `rest_async` | Yes | REST API with SQS-backed queue processing |
+| [websocket-openai](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-serverless/websocket-openai) | `async` | Yes | Full-response WebSocket delivery |
+| [streaming-openai](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-serverless/streaming-openai) | `stream` | Yes | Event streaming over WebSocket with `ServerlessStreamAgentRunner` |
+| [openai](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-serverless/openai) | `rest_sync` | No | Simple single-Lambda REST deployment |
+| [schedule-openai](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-serverless/schedule-openai) | `rest_sync` | Yes | Deferred and recurring chats on EventBridge Scheduler with a DynamoDB schedule store |
 
-See [examples/aws-serverless](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/aws-serverless) for all available examples.
+See [examples/aws-serverless](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-serverless) for all available examples.

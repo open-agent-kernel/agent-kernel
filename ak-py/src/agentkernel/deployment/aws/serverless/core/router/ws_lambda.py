@@ -296,7 +296,7 @@ class SystemRoutesHandler(LambdaWSHandler):
         if not self._config.execution.queues.input.url:
             raise AKConfigError(
                 "the Lambda WebSocket router needs execution.queues (an input queue URL): Agent Kernel runs every "
-                f"request through the queue. See https://kernel.yaala.ai/docs/deployment/migrate-to-queue-mode"
+                f"request through the queue. See https://openagentkernel.ai/docs/deployment/migrate-to-queue-mode"
             )
         # Every chat frame crosses SQS, whose message limit is far below api.max_file_size: file bytes are saved to
         # the attachment store and only their ids are queued.

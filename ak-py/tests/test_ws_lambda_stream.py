@@ -49,9 +49,9 @@ def _make_system_routes_handler(queues=INPUT_QUEUE):
     return handler
 
 
-def _set_execution(handler, mode, message_type=None):
+def _set_execution(handler, mode):
     """Swap in a real execution config (the predicates are properties, so a MagicMock would answer truthy)."""
-    handler._config.execution = _ExecutionConfig(mode=mode, message_type=message_type, queues=INPUT_QUEUE)
+    handler._config.execution = _ExecutionConfig(mode=mode, queues=INPUT_QUEUE)
 
 
 def test_message_type_includes_stream_chunk():
@@ -63,7 +63,7 @@ def test_handle_chat_sends_to_sqs_and_returns_200():
     from agentkernel.core.model import ExecutionMode
 
     handler = _make_system_routes_handler()
-    _set_execution(handler, ExecutionMode.ASYNC, "delta")
+    _set_execution(handler, ExecutionMode.WEBSOCKET_STREAMING)
 
     event = _make_ws_event()
 
@@ -97,12 +97,12 @@ def test_handle_chat_returns_500_on_error():
     assert body["status"] == "FAILED"
 
 
-@pytest.mark.parametrize("message_type", ["complete", "delta"])
-def test_the_chat_route_enqueues_in_both_message_types(message_type):
+@pytest.mark.parametrize("mode", ["websocket", "websocket_streaming"])
+def test_the_chat_route_enqueues_in_both_websocket_modes(mode):
     from agentkernel.core.model import ExecutionMode
 
     handler = _make_system_routes_handler()
-    _set_execution(handler, ExecutionMode.ASYNC, message_type)
+    _set_execution(handler, ExecutionMode(mode))
 
     assert handler.get_routes()[handler.CHAT_ROUTE] == handler._handle_chat
 

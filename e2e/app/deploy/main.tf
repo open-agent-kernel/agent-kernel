@@ -23,7 +23,7 @@ locals {
 }
 
 module "e2e_agents" {
-  source  = "yaalalabs/ak-containerized/aws"
+  source  = "open-agent-kernel/ak-containerized/aws"
   version = "0.10.2"
 
   providers = { aws = aws, docker = docker }
@@ -87,7 +87,7 @@ module "e2e_agents" {
 
   # The module always creates an SQS input and output queue, a DynamoDB response store, and an agent runner
   # service beside the rest service. Every message goes through the queue to the agent runner.
-  execution_mode = "rest_sync"
+  execution_mode = "rest"
 
   queue_config = {
     # Longer than an agent run, so a message is not delivered twice while it still runs

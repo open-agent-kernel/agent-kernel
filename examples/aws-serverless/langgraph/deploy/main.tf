@@ -3,7 +3,7 @@
 # Every request goes through SQS: the request handler Lambda queues it, the agent runner Lambda runs
 # the agent, and the response handler Lambda stores the reply for the request handler to return.
 module "serverless_agents" {
-  source  = "yaalalabs/ak-serverless/aws"
+  source  = "open-agent-kernel/ak-serverless/aws"
   version = "0.10.2"
 
   providers = { aws = aws, docker = docker }
@@ -15,7 +15,7 @@ module "serverless_agents" {
   product_display_name = "AK Langraph Serverless Example"
 
   # The module always creates the SQS input and output queues and the agent runner and response handler Lambdas
-  execution_mode = "rest_sync"
+  execution_mode = "rest"
 
   # The response store is the shared example Redis named in config.yaml (execution.response_store)
   create_redis_response_store = false

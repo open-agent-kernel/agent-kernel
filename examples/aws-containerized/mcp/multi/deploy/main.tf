@@ -1,6 +1,6 @@
 # Containered module configuration for deploying MCP in ECS
 module "containered_agents" {
-  source  = "yaalalabs/ak-containerized/aws"
+  source  = "open-agent-kernel/ak-containerized/aws"
   version = "0.10.2"
 
   providers = { aws = aws, docker = docker }
@@ -16,7 +16,7 @@ module "containered_agents" {
 
   # The module always creates an SQS input and output queue, a DynamoDB response store, and an agent runner
   # service beside the rest service. Every request goes through the queue to the agent runner.
-  execution_mode = "rest_sync"
+  execution_mode = "rest"
 
   queue_config = {
     # Longer than an agent run, so a request is not delivered twice while it still runs

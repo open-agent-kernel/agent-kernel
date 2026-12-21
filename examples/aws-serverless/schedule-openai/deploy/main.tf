@@ -2,7 +2,7 @@
 # Serverless Agents Deployment — scheduled and recurring chats
 # ---------------------------------------------------------------------------
 module "serverless_agents" {
-  source  = "yaalalabs/ak-serverless/aws"
+  source  = "open-agent-kernel/ak-serverless/aws"
   version = "0.10.2"
 
   providers            = { aws = aws, docker = docker }
@@ -14,7 +14,7 @@ module "serverless_agents" {
   private_subnet_ids   = var.private_subnet_ids
 
   # ---- Queue Mode ----
-  execution_mode = "rest_sync"
+  execution_mode = "rest"
 
   # ---- Stores ----
   create_dynamodb_memory_table   = true

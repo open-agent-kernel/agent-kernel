@@ -2,7 +2,7 @@
 # Langfuse traces), and the response handler stores the reply. The request handler also serves /eval and /check,
 # and runs the grading when /eval invokes it asynchronously with START_GRADE.
 module "serverless_agents" {
-  source  = "yaalalabs/ak-serverless/aws"
+  source  = "open-agent-kernel/ak-serverless/aws"
   version = "0.10.2"
 
   providers            = { aws = aws, docker = docker }
@@ -12,7 +12,7 @@ module "serverless_agents" {
   vpc_id               = var.vpc_id
   private_subnet_ids   = var.private_subnet_ids
   product_display_name = "AK OpenAI Langfuse Trace Evaluation Serverless Example"
-  execution_mode       = "rest_sync"
+  execution_mode       = "rest"
 
   # Session and response stores use the base deployment's Redis cluster (config.yaml)
   create_redis_cluster        = false

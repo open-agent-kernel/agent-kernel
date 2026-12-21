@@ -214,7 +214,7 @@ Add the queue and the response store to `config.yaml` (Terraform injects the que
 
 ```yaml
 execution:
-  mode: rest_sync
+  mode: rest
   queues:
     type: sqs
   response_store:

@@ -27,7 +27,7 @@ This deployment uses AWS ECS Fargate to run containerized OAK applications with:
 ## Architecture
 
 Every deployment runs a REST service and an agent runner service over SQS. Moving from a single-container
-deployment? See [Migrate to queue mode](https://kernel.yaala.ai/docs/deployment/migrate-to-queue-mode).
+deployment? See [Migrate to queue mode](https://openagentkernel.ai/docs/deployment/migrate-to-queue-mode).
 
 ```
 ┌─────────────┐      ┌─────┐      ┌──────────────┐
@@ -83,7 +83,7 @@ The REST service handles HTTP requests while Agent Runner processes the actual a
 
 ```hcl
 module "containerized_agents" {
-  source    = "yaalalabs/ak-containerized/aws"
+  source    = "open-agent-kernel/ak-containerized/aws"
   version   = "0.8.1"
   providers = { aws = aws, docker = docker }
 
@@ -117,7 +117,7 @@ module "containerized_agents" {
 
 ```hcl
 module "containerized_agents" {
-  source    = "yaalalabs/ak-containerized/aws"
+  source    = "open-agent-kernel/ak-containerized/aws"
   version   = "0.8.1"
   providers = { aws = aws, docker = docker }
 
@@ -136,7 +136,7 @@ module "containerized_agents" {
     }
   }
 
-  execution_mode = "rest_async"  # rest_sync | rest_async | async | realtime
+  execution_mode = "rest_polling"  # rest | rest_streaming | rest_polling | websocket | websocket_streaming | realtime
 
   # Queue configuration
   queue_config = {
@@ -422,17 +422,16 @@ create_dynamodb_schedule_table = true
 - Both task roles get the schedule permissions: the REST service serves the management routes
   (amend/cancel reach Scheduler), and the agent runner hosts the `create_schedule` /
   `update_schedule` / `delete_schedule` agent tools.
-- See the [scheduling guide](https://kernel.yaala.ai/docs/advanced/scheduling) for the application
+- See the [scheduling guide](https://openagentkernel.ai/docs/advanced/scheduling) for the application
   side.
 
 ## Deployment Modes
 
 | Name | Description | Type | Default | Required |
 |------|-------------|------|---------|:--------:|
-| `execution_mode` | Execution mode: `rest_sync` (client waits on the same HTTP connection), `rest_async` (client polls a separate GET endpoint), `async` (WebSocket only; `message_type` picks one message per reply or one per chunk), or `realtime` (persistent model sockets behind a stateful edge such as the LiveKit gateway). `stream` was removed and fails at `terraform plan`: use `async` with `message_type = "delta"`. | `string` | `"rest_sync"` | no |
-| `message_type` | Reply delivery: `complete` (whole reply) or `delta` (one message per chunk). `null` leaves OAK's default (`delta` for `realtime`, `complete` otherwise). Injected as `AK_EXECUTION__MESSAGE_TYPE` into both the REST service and the agent runner whenever non-null, in every mode, so the two containers always agree. For chunked replies use `delta` with either `async` (WebSocket chunks) or `rest_sync` (SSE); SSE needs a Redis or Valkey response store, since DynamoDB cannot stream chunks. OAK rejects `rest_async` + `delta` and `realtime` + `complete` at config load. | `string` | `null` | no |
+| `execution_mode` | Execution mode: `rest` (client waits on the same HTTP connection), `rest_streaming` (SSE on the same connection; needs a Redis or Valkey response store), `rest_polling` (client polls a separate GET endpoint), `websocket` (one WebSocket message per reply), `websocket_streaming` (one per chunk), or `realtime` (persistent model sockets behind a stateful edge such as the LiveKit gateway). `stream` was removed and fails at `terraform plan`: use `websocket_streaming`. | `string` | `"rest"` | no |
 
-### REST Sync (`rest_sync`, default)
+### REST (`rest`, default)
 
 Requests use queues but the client HTTP connection stays open until the response is ready.
 
@@ -444,10 +443,10 @@ Requests use queues but the client HTTP connection stays open until the response
 **Configuration:**
 
 ```hcl
-execution_mode = "rest_sync"
+execution_mode = "rest"
 ```
 
-### REST Async (`rest_async`)
+### REST Polling (`rest_polling`)
 
 Requests return immediately with a request ID. Client polls a separate GET endpoint for results.
 
@@ -460,7 +459,7 @@ Requests return immediately with a request ID. Client polls a separate GET endpo
 **Configuration:**
 
 ```hcl
-execution_mode = "rest_async"
+execution_mode = "rest_polling"
 ```
 
 **Client flow:**
@@ -485,7 +484,7 @@ about 300 KB), with identical settings in both containers.
 API Gateway caps a request body at 10 MB, multipart overhead included, so a file just under the
 default 10 MB `api.max_file_size` is refused at the gateway with a 413.
 
-### WebSocket Mode (`async`)
+### WebSocket Modes (`websocket`, `websocket_streaming`)
 
 Creates a **WebSocket API Gateway** that proxies frames to the ECS ingress service over a
 dedicated VPC Link (V1) and an internal NLB that fronts the same internal ALB; WebSocket
@@ -496,11 +495,11 @@ in these modes. The ingress service handles the connection lifecycle
 Chat frames are forwarded to the input queue, and the output-queue consumer pushes the reply
 over the socket. The ingress service refuses to start on any transport but `sqs`.
 
-Message types (`message_type`):
+Reply delivery is part of the mode name:
 
-- `complete` (or `null`): the full response is delivered in one `CHAT_RESPONSE` WebSocket
+- `websocket`: the full response is delivered in one `CHAT_RESPONSE` WebSocket
   message once the agent finishes.
-- `delta`: the agent's stream events are pushed as they're generated, each as its own
+- `websocket_streaming`: the agent's stream events are pushed as they're generated, each as its own
   `STREAM_CHUNK` WebSocket message, ending with a chunk carrying `done: true`. Every chunk
   carries `event`; the `delta` key appears only on a `text_delta`, so a client must test for
   the key rather than assume it. `StreamAgentRunner` fans out each chunk as its own Output
@@ -526,8 +525,7 @@ authorizer. Pass the static provider's credential to the REST service through
 **Configuration:**
 
 ```hcl
-execution_mode = "async"
-message_type   = "delta"       # one STREAM_CHUNK per chunk; omit for one CHAT_RESPONSE per reply
+execution_mode = "websocket"
 
 # Optional route customization
 ws_chat_route = "conversation"
@@ -545,7 +543,7 @@ the app as `x-ws-*` request headers.
 ### Realtime Mode (`realtime`)
 
 Used for external persistent WebRTC/WebSocket integrations like the LiveKit Voice Gateway.
-Unlike `async`, this mode **does not create an AWS API Gateway WebSocket**.
+Unlike the websocket modes, this mode **does not create an AWS API Gateway WebSocket**.
 Instead, the ingress service serves the realtime provider's lifecycle webhook (LiveKit's room
 events) and holds one connection per live room, started and ended by those webhooks.
 
@@ -562,7 +560,7 @@ execution_mode = "realtime"
 ```
 
 > **App contract**: WebSocket mode assumes the container image supports the same
-> `AK_EXECUTION__MODE = async` behavior (with either `AK_EXECUTION__MESSAGE_TYPE`) as the
+> `AK_EXECUTION__MODE = websocket` or `websocket_streaming` behavior as the
 > serverless deployment, exposes an HTTP ingress route for forwarded frames, reads the `x-ws-*`
 > headers, and reads `AK_WEBSOCKET_API__ENDPOINT_URL` for `PostToConnection`. Verify these before use.
 
@@ -660,7 +658,7 @@ See [examples/aws-containerized/](../../../examples/aws-containerized/) for comp
   service enqueues chat frames and pushes responses, while a separately-scalable Agent Runner
   service processes them from SQS
 - **openai-stream-queue-mode** - OpenAI agent over a WebSocket API with
-  `execution_mode = "async"` and `message_type = "delta"`: the Agent Runner streams
+  `execution_mode = "websocket_streaming"`: the Agent Runner streams
   token-by-token chunks onto the Output Queue so it can scale independently of ingress
 
 ## Migration
@@ -705,7 +703,7 @@ output "valkey_url"                 # Module-created Valkey URL (null unless cre
 output "api_gateway_cloudwatch_log_group_arn"   # API Gateway log group ARN (null when logging disabled)
 output "api_gateway_cloudwatch_log_group_name"  # API Gateway log group name (null when logging disabled)
 
-# WebSocket mode only (`execution_mode = "async"`); null otherwise
+# WebSocket mode only (`execution_mode = "websocket"`); null otherwise
 output "websocket_api_endpoint_url"       # WebSocket API Gateway connect URL (wss://...)
 output "websocket_api_id"                 # WebSocket API Gateway ID
 output "websocket_api_execution_arn"      # WebSocket API Gateway execution ARN
@@ -750,7 +748,7 @@ provider "docker" {
 }
 
 module "containerized_agents" {
-  source    = "yaalalabs/ak-containerized/aws"
+  source    = "open-agent-kernel/ak-containerized/aws"
   version   = "0.8.1"
   providers = { aws = aws, docker = docker }
 

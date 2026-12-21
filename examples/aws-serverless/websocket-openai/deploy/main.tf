@@ -1,5 +1,5 @@
 module "serverless_agents" {
-  source  = "yaalalabs/ak-serverless/aws"
+  source  = "open-agent-kernel/ak-serverless/aws"
   version = "0.10.2"
 
   providers = { aws = aws, docker = docker }
@@ -10,7 +10,7 @@ module "serverless_agents" {
   is_production        = var.is_production
 
   # Execution mode - using for WebSocket processing
-  execution_mode = "async" # rest_sync, rest_async, or async
+  execution_mode = "websocket" # rest, rest_polling, websocket, or websocket_streaming
 
   # Memory DB Config
   create_redis_cluster = true

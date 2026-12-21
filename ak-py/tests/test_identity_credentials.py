@@ -31,7 +31,7 @@ from boto3.dynamodb.types import Binary
 from agentkernel.core.base import Agent, Runner
 from agentkernel.core.config import _CredentialsConfig, _ExchangerConfig
 from agentkernel.core.event import MessageEnd, MessageStart, TextDelta
-from agentkernel.core.model import AgentIdentitySpec, AgentReplyText, AgentRequestText, Principal
+from agentkernel.core.model import AgentIdentitySpec, AgentReplyText, AgentRequestText, ExecutionMode, Principal
 from agentkernel.core.runtime import Runtime
 from agentkernel.core.session.in_memory import InMemorySessionStore
 from agentkernel.core.tool import ToolContext

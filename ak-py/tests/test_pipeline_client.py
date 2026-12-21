@@ -279,8 +279,8 @@ class TestProtocolRequest:
 
     @pytest.mark.asyncio
     async def test_execution_mode_never_skips_the_wait(self, monkeypatch):
-        """REST_ASYNC answers the REST route with a request id; a protocol caller still gets the reply."""
-        _configure(monkeypatch, mode="rest_async")
+        """rest_polling answers the REST route with a request id; a protocol caller still gets the reply."""
+        _configure(monkeypatch, mode="rest_polling")
         store = FakeStore(record={"body": {"result": "ok"}})
 
         reply = await _protocol_client(store).request(_protocol_body(), protocol="a2a")

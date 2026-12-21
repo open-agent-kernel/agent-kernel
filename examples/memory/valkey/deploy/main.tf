@@ -3,7 +3,7 @@
 # Every request goes through SQS: the request handler Lambda queues it, the agent runner Lambda runs
 # the agent, and the response handler Lambda stores the reply for the request handler to return.
 module "serverless_agents" {
-  source  = "yaalalabs/ak-serverless/aws"
+  source  = "open-agent-kernel/ak-serverless/aws"
   version = "0.10.2"
 
   providers = { aws = aws, docker = docker }
@@ -16,7 +16,7 @@ module "serverless_agents" {
   region                = var.region
 
   # The module always creates the SQS input and output queues and the agent runner and response handler Lambdas
-  execution_mode = "rest_sync"
+  execution_mode = "rest"
 
   # The response store reuses the Valkey cluster created above; Terraform injects its URL
   create_valkey_response_store = true

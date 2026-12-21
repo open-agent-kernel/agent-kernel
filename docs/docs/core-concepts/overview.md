@@ -181,7 +181,7 @@ Around these abstractions, the kernel provides:
 - **Hooks**: `PreHook`/`PostHook` classes attached per-agent or system-wide. Pre-hooks can rewrite or halt requests (guardrails, RAG injection); post-hooks transform replies and can inspect, rewrite or drop any streamed event — tool arguments and results included — via `on_stream_event()`, or end a run by raising `StreamHalt`. On a realtime voice call the same hooks run, with an optional `on_stream_input()` for caller audio. [Hooks guide →](../integrations/hooks)
 - **AgentService**: the conversation object for stateful clients (the CLI): owns agent selection and session lifecycle; `run_multi()` executes multi-modal requests and `stream_multi()` yields token-level `StreamChunk`s.
 - **ChatService**: the chat request layer on top of AgentService. Its execution core (`execute_sync`/`execute_stream_sync`) validates, builds or accepts prebuilt request lists, and returns typed replies. Its presentation wrappers (`process_*`) add the HTTP shapes (JSON, SSE, `HTTPException`); the agent runners call them for every queued request.
-- **Execution modes**: every request goes through a queue to an agent runner (in the same process over the in-memory queue, or its own service over a broker). The modes are `rest_sync`, `rest_async`, SSE streaming (`execution.mode: rest_sync` with `execution.message_type: delta`) and WebSocket (`async`, with `message_type` `complete` or `delta`). [Execution flow →](../architecture/execution-flow)
+- **Execution modes**: every request goes through a queue to an agent runner (in the same process over the in-memory queue, or its own service over a broker). The modes are `rest`, `rest_polling`, SSE streaming (`rest_streaming`) and WebSocket (`websocket` or `websocket_streaming`). [Execution flow →](../architecture/execution-flow)
 - **Conversation threads**: optional persistent, named conversation history with REST read APIs. [Threads →](../advanced/threads)
 - **Scheduling**: optional deferred/recurring chat execution (`at`/`cron`) intercepted at the top of ChatService's execution core, with a management REST API and agent-facing scheduling tools. [Scheduling →](../advanced/scheduling)
 - **Multimodal attachments**: image/file preprocessing via a system pre-hook with pluggable attachment stores. [Multimodal →](../advanced/multimodal)
@@ -290,8 +290,7 @@ Common configuration options:
 | `AK_SESSION__TYPE` | Session storage backend (`in_memory`, `redis`, `valkey`, `dynamodb`, `cosmosdb`, `firestore`) | `in_memory` |
 | `AK_SESSION__REDIS__URL` | Redis connection URL | `redis://localhost:6379` |
 | `AK_SESSION__DYNAMODB__TABLE_NAME` | DynamoDB table name | - |
-| `AK_EXECUTION__MODE` | Execution mode (`rest_sync`, `rest_async`, `async`, `realtime`) | - (runs as `rest_sync`) |
-| `AK_EXECUTION__MESSAGE_TYPE` | Reply delivery (`complete`: one whole reply, `delta`: one message per chunk) | - (`delta` for `realtime`, `complete` otherwise) |
+| `AK_EXECUTION__MODE` | Execution mode (`rest`, `rest_streaming`, `rest_polling`, `websocket`, `websocket_streaming`, `realtime`) | - (runs as `rest`) |
 
 [Learn more about Configuration →](./configuration)
 
@@ -501,7 +500,7 @@ The knowledge base tools integrate seamlessly with OAK's `ToolBuilder` pattern, 
 - **Pluggable**: swap backends without changing agent code
 - **Type-aware**: agent knows the function signatures and can call them correctly
 
-For a complete working example with multiple agents and interactive routing, see [`examples/cli/knowledgebase/openai/multi/demo.py`](https://github.com/yaalalabs/agent-kernel/tree/develop/examples/cli/knowledgebase/openai/multi).
+For a complete working example with multiple agents and interactive routing, see [`examples/cli/knowledgebase/openai/multi/demo.py`](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/cli/knowledgebase/openai/multi).
 
 ## Next Steps
 
@@ -525,4 +524,4 @@ Or explore specific use cases:
 
 ---
 
-**Questions?** Check out our [GitHub Discussions](https://github.com/yaalalabs/agent-kernel/discussions)!
+**Questions?** Check out our [GitHub Discussions](https://github.com/open-agent-kernel/agent-kernel/discussions)!

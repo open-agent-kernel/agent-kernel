@@ -39,7 +39,7 @@ def config(monkeypatch):
             connection_table=SimpleNamespace(table_name="ak-connections", ttl=3600),
             chat_route="chat",
         ),
-        execution=_ExecutionConfig(mode=ExecutionMode.REST_SYNC),
+        execution=_ExecutionConfig(mode=ExecutionMode.REST),
         identity=None,
         registry=None,
         authorization=None,
