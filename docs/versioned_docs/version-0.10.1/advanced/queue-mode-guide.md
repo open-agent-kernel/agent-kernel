@@ -4,6 +4,12 @@ sidebar_position: 10
 
 # Queue Mode Guide
 
+:::warning Direct mode is removed in a later release
+A later release of Open Agent Kernel runs every agent behind a queue: direct mode, the `queue_mode`
+Terraform variable, `RESTAPI.run()` and `IOHandler` are removed. See
+[Migrate to queue mode](https://openagentkernel.ai/docs/next/deployment/migrate-to-queue-mode).
+:::
+
 Queue mode is Open Agent Kernel's chat execution pipeline
 ([#495](https://github.com/open-agent-kernel/agent-kernel/issues/495)): every chat request travels
 

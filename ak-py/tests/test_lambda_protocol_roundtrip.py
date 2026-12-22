@@ -1,15 +1,15 @@
 """The unchanged Lambda queue workers already serve A2A and MCP in the REST modes (#932, spec Deviation 3).
 
-A2A and MCP call ``RestHandler.request(body, protocol)``: it enqueues one message tagged with ``protocol`` and
+A2A and MCP call ``PipelineClient.request(body, protocol)``: it enqueues one message tagged with ``protocol`` and
 waits for one whole reply in the response store. This file runs that call over the real serverless wire:
 
-    RestHandler.request -> SQSTransport -> [input queue] -> ServerlessAgentRunner.handle
-        -> SQSHandler -> [output queue] -> ResponseHandler.handle -> InMemoryResponseStore -> RestHandler.request
+    PipelineClient.request -> SQSTransport -> [input queue] -> ServerlessAgentRunner.handle
+        -> SQSHandler -> [output queue] -> ResponseHandler.handle -> InMemoryResponseStore -> PipelineClient.request
 
 Only two things are faked: the boto3 SQS client (its two queues are the two Lambda handlers, standing in for the
 Event Source Mapping) and the agent (``ChatService``). The Lambda workers ignore the ``protocol`` tag; in the REST
 modes that is enough, because the Lambda response handler stores every reply and every permanent failure, which is
-exactly what ``RestHandler.request`` reads. If a worker is ever changed so that this stops being true, these tests fail.
+exactly what ``PipelineClient.request`` reads. If a worker is ever changed so that this stops being true, these tests fail.
 """
 
 import uuid
@@ -23,8 +23,8 @@ from agentkernel.core.model import AgentReplyAny, AgentReplyText, BaseRunRequest
 from agentkernel.deployment.aws.core.sqs_handler import SQSHandler
 from agentkernel.deployment.aws.serverless.akagentrunner import ServerlessAgentRunner
 from agentkernel.deployment.aws.serverless.akresponsehandler import ResponseHandler
+from agentkernel.pipeline.client import PipelineClient, ReplyTimeoutError
 from agentkernel.pipeline.envelope import ATTR_PROTOCOL
-from agentkernel.pipeline.request_handler import ReplyTimeoutError, RestHandler
 from agentkernel.pipeline.response_store.in_memory import InMemoryResponseStore
 from agentkernel.pipeline.transport.sqs import SQSTransport
 
@@ -100,13 +100,11 @@ class FakeChatService:
         if self.raises is not None:
             raise self.raises
         result = self.reply if self.reply is not None else AgentReplyText(response=f"echo:{req.prompt}")
-        # `rest_api_mode=False` is the queue-mode body shape. #959 (remove direct mode) removes this parameter, so whichever
-        # of #959 and #932 merges second drops it here.
-        return ResponseBuilder.build_response(self.status_code, req.session_id, rest_api_mode=False, result=result, error=self.error)
+        return ResponseBuilder.build_response(self.status_code, req.session_id, result=result, error=self.error)
 
 
-class WiredRestHandler(RestHandler):
-    """A ``RestHandler`` on the given transport and store, through the same override seams subclasses use."""
+class WiredClient(PipelineClient):
+    """A ``PipelineClient`` on the given transport and store, through the same override seams subclasses use."""
 
     def __init__(self, transport: SQSTransport, store: InMemoryResponseStore):
         super().__init__()
@@ -122,7 +120,7 @@ class WiredRestHandler(RestHandler):
 class LambdaPipeline:
     """The whole serverless queue pipeline, wired for one test."""
 
-    def __init__(self, handler: WiredRestHandler, sqs: FakeSQS, store: InMemoryResponseStore, chat: FakeChatService):
+    def __init__(self, handler: WiredClient, sqs: FakeSQS, store: InMemoryResponseStore, chat: FakeChatService):
         self.handler = handler
         self.sqs = sqs
         self.store = store
@@ -164,7 +162,7 @@ def pipeline(request, monkeypatch) -> LambdaPipeline:
 
     transport = SQSTransport(INPUT_URL, OUTPUT_URL)
     monkeypatch.setattr(transport, "_client", sqs)
-    yield LambdaPipeline(WiredRestHandler(transport, store), sqs, store, chat)
+    yield LambdaPipeline(WiredClient(transport, store), sqs, store, chat)
     InMemoryResponseStore.reset()
     AKConfig._reset()
 

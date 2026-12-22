@@ -18,7 +18,7 @@ from .....api.http import RESTAPI
 from .....core.config import AKConfig
 from .....core.model import ExecutionMode
 from .....core.util.factory import AKConfigError
-from .....pipeline.io_handler import IOHandler
+from .....pipeline.rest_gateway import RESTGateway
 from .....pipeline.transport.base import QueueTransportFactory
 from .event_translator import LambdaEventTranslator
 from .protocol_paths import ProtocolPaths
@@ -82,7 +82,7 @@ class LambdaProtocolHost:
     ``LambdaWebhookHost`` hands one endpoint a request. A2A and MCP are a FastAPI app (``RESTAPI.build_app``:
     the A2A routes per agent, the MCP mount), so this host builds that app once per cold start, keeps its
     lifespan open (FastMCP refuses every request until its lifespan has run), and answers each event by running
-    the app on it. The executors the app mounts enqueue through ``RestHandler.request`` and wait for the reply in
+    the app on it. The executors the app mounts enqueue through ``PipelineClient.request`` and wait for the reply in
     the response store, so the agent runs on the Agent Runner Lambda like every other surface.
 
     Build it at module scope, after the agents are registered (the app builds its cards and tools from the
@@ -125,7 +125,7 @@ class LambdaProtocolHost:
         self._translator = translator or LambdaEventTranslator()
         self._base_path = f"/{os.environ['API_BASE_PATH']}/{os.environ['API_VERSION']}"
         self._wait_budget_seconds = LambdaProtocolGuard.wait_budget_seconds()
-        # An empty list, not None: None builds the direct chat routes, which run agents in this process.
+        # No chat routes: this host serves only the A2A and MCP mounts.
         self._app = RESTAPI.build_app(handlers=[])
         # The app sees the path without the API Gateway prefix, so a slash redirect would name a URL the gateway does not serve.
         self._app.router.redirect_slashes = False
@@ -243,7 +243,7 @@ class LambdaProtocolGuard:
 
     @staticmethod
     def wait_budget_seconds() -> float:
-        """How long ``RestHandler.request`` can wait for a reply: ``(retry_count - 1) x delay``.
+        """How long ``PipelineClient.request`` can wait for a reply: ``(retry_count - 1) x delay``.
 
         The first read of the response store is immediate, so one read fewer than ``retry_count`` is waited for.
         Zero without a ``response_store`` block: nothing waits for a reply then, because A2A and agent MCP, the
@@ -276,7 +276,7 @@ class LambdaProtocolGuard:
                 f"LambdaProtocolHost needs the sqs queue transport, but execution.queues resolves to '{transport_type}': "
                 "A2A and MCP enqueue every call and the serverless agent runner consumes the input queue through an SQS event source mapping, "
                 "so with any other transport each call would time out. "
-                "Set queue_mode = true in the ak-serverless Terraform module and execution.queues.type: sqs in config.yaml"
+                "Set execution.queues.type: sqs in config.yaml"
             )
 
     def _check_base_path_env(self) -> None:
@@ -288,10 +288,10 @@ class LambdaProtocolGuard:
             )
 
     def _check_shared_topology(self) -> None:
-        """The checks and the no-agents warning ``IOHandler`` runs on ECS: a shared response store, since the Agent Runner
+        """The checks and the no-agents warning ``RESTGateway`` runs on ECS: a shared response store, since the Agent Runner
         Lambda writes the reply and this Lambda reads it."""
         config = AKConfig.get()
-        IOHandler.check_deployment("sqs", config)
+        RESTGateway.check_deployment("sqs", config)
 
     def _check_stateless_mcp(self) -> None:
         """A call can land on any Lambda instance, so a stateful MCP session fails intermittently. ECS keeps one replica's session."""

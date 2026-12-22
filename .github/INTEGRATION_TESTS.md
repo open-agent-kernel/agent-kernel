@@ -100,6 +100,12 @@ python .github/scripts/validate_integration_config.py
 Same as nightly, but with full AWS resource lifecycle (destroy → deploy → test).
 The workflows use OIDC to assume the IAM role for AWS access, which is more secure than storing access keys.
 
+Each Azure example deploys into its own resource group, which nothing in this repo creates: `openai_cont_daily`
+(`azure-containerized/openai-cosmos`), `openai_qm_daily` (`openai-queue-mode`) and `openai_entra_daily`
+(`openai-entra`), named by `resource_group_name` in the example's `deploy/terraform.tfvars`. Create each once in
+the CI subscription, covered by the CI login's roles (subscription-wide today). Don't share one: every example
+creates Redis with its fixed-name `privatelink.redis.azure.net` DNS zone, so a second deployment in a group collides.
+
 The identity provider examples create their identity resources with the CI login, which needs, beyond what
 every other example needs:
 

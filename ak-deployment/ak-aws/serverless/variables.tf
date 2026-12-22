@@ -31,20 +31,10 @@ variable "is_production" {
   default     = false
 }
 
-variable "queue_mode" {
-  type        = bool
-  description = "When true, response_handler lambda will be created along with the response "
-  default     = false
-}
-
 variable "enable_api_gateway" {
   type        = bool
-  description = "When false, the request handler, API Gateway, and authorizer are not created. Only allowed when queue_mode is true."
+  description = "When false, the request handler, API Gateway, and authorizer are not created, and requests reach the agent runner only through the input queue (from EventBridge Scheduler, for example)."
   default     = true
-  validation {
-    condition     = var.enable_api_gateway || var.queue_mode
-    error_message = "enable_api_gateway can only be false when queue_mode is true."
-  }
 }
 
 variable "enable_api_gateway_logs" {
@@ -55,15 +45,11 @@ variable "enable_api_gateway_logs" {
 
 variable "execution_mode" {
   type        = string
-  description = "Execution mode for the deployment. Allowed values: rest, websocket, websocket_streaming (always allowed), rest_polling (only when queue_mode is true). Lambda cannot serve rest_streaming (SSE) — its REST router does not stream responses — or realtime; use websocket_streaming for chunked replies."
+  description = "Execution mode for the deployment. Allowed values: rest, rest_polling, websocket, websocket_streaming. Lambda cannot serve rest_streaming (SSE) — its REST router does not stream responses — or realtime; use websocket_streaming for chunked replies."
   default     = "rest"
   validation {
     condition     = contains(["rest", "rest_polling", "websocket", "websocket_streaming"], var.execution_mode)
     error_message = "execution_mode must be one of: rest, rest_polling, websocket, websocket_streaming. Lambda cannot serve rest_streaming (SSE) or realtime. rest_sync -> rest or rest_streaming; rest_async -> rest_polling; async -> websocket or websocket_streaming; stream was removed."
-  }
-  validation {
-    condition     = var.queue_mode || var.execution_mode != "rest_polling"
-    error_message = "execution_mode rest_polling requires queue_mode = true: it answers from the response store."
   }
 }
 
@@ -180,13 +166,13 @@ variable "create_dynamodb_schedule_table" {
 
 variable "enable_scheduling" {
   type        = bool
-  description = "Provision EventBridge Scheduler resources (schedule group + execution role) and inject their coordinates, so the application's `schedule.provider.type: eventbridge` has a group to register schedules in. Requires queue_mode: the schedules deliver their triggers to the Input Queue"
+  description = "Provision EventBridge Scheduler resources (schedule group + execution role) and inject their coordinates, so the application's `schedule.provider.type: eventbridge` has a group to register schedules in. The schedules deliver their triggers to the Input Queue"
   default     = false
 }
 
 variable "ssm_enabled" {
   type        = bool
-  description = "Grant every Lambda that resolves framework credentials read access to /ak/<prefix>/* in SSM Parameter Store and inject AK_SECRET__PREFIX there, so the application's `secret.provider.type: aws_ssm` can resolve secrets: the request handler (it runs the agent when `queue_mode = false`, and verifies messaging-integration webhooks), plus the agent runner and the response handler (which delivers integration replies) when `queue_mode = true`, and the authorizer (its identity provider resolves credentials). The WebSocket connection handler never gets it. Terraform does not create the parameters."
+  description = "Grant every Lambda that resolves framework credentials read access to /ak/<prefix>/* in SSM Parameter Store and inject AK_SECRET__PREFIX there, so the application's `secret.provider.type: aws_ssm` can resolve secrets: the request handler (it verifies messaging-integration webhooks), the agent runner, the response handler (which delivers integration replies), and the authorizer (its identity provider resolves credentials). The WebSocket connection handler never gets it. Terraform does not create the parameters."
   default     = false
 }
 
@@ -297,13 +283,8 @@ variable "gateway_endpoints" {
 
 variable "enable_a2a_server" {
   type        = bool
-  description = "Serve A2A (agent-to-agent) from the request-handler Lambda: adds the /a2a and /a2a/{proxy+} routes to the REST API. The application builds a LambdaProtocolHost and registers its handle for those routes with Lambda.register, and needs queue_mode (A2A enqueues every call) and a REST execution mode. The routes carry no API Gateway authorizer: the request-handler Lambda authenticates the bearer token itself, so its config.yaml needs an identity block. Off by default."
+  description = "Serve A2A (agent-to-agent) from the request-handler Lambda: adds the /a2a and /a2a/{proxy+} routes to the REST API. The application builds a LambdaProtocolHost and registers its handle for those routes with Lambda.register, and needs a REST execution mode (A2A enqueues every call). The routes carry no API Gateway authorizer: the request-handler Lambda authenticates the bearer token itself, so its config.yaml needs an identity block. Off by default."
   default     = false
-
-  validation {
-    condition     = !var.enable_a2a_server || var.queue_mode
-    error_message = "'enable_a2a_server' needs queue_mode = true: every call is enqueued and the agent runs on the agent-runner Lambda."
-  }
 
   validation {
     condition     = !var.enable_a2a_server || !contains(["websocket", "websocket_streaming"], var.execution_mode)
@@ -318,13 +299,8 @@ variable "enable_a2a_server" {
 
 variable "enable_mcp_server" {
   type        = bool
-  description = "Serve MCP (agents as tools) from the request-handler Lambda: adds the /mcp and /mcp/{proxy+} routes to the REST API. The application builds a LambdaProtocolHost and registers its handle for those routes with Lambda.register, and needs queue_mode (agent tools enqueue every call) and a REST execution mode. The routes carry no API Gateway authorizer: the request-handler Lambda authenticates the bearer token itself, so its config.yaml needs an identity block. Off by default."
+  description = "Serve MCP (agents as tools) from the request-handler Lambda: adds the /mcp and /mcp/{proxy+} routes to the REST API. The application builds a LambdaProtocolHost and registers its handle for those routes with Lambda.register, and needs a REST execution mode (agent tools enqueue every call). The routes carry no API Gateway authorizer: the request-handler Lambda authenticates the bearer token itself, so its config.yaml needs an identity block. Off by default."
   default     = false
-
-  validation {
-    condition     = !var.enable_mcp_server || var.queue_mode
-    error_message = "'enable_mcp_server' needs queue_mode = true: every call is enqueued and the agent runs on the agent-runner Lambda."
-  }
 
   validation {
     condition     = !var.enable_mcp_server || !contains(["websocket", "websocket_streaming"], var.execution_mode)
@@ -430,16 +406,20 @@ variable "agent_runner" {
     environment_variables             = optional(map(string), {})
     lambda_package_s3                 = optional(object({ bucket = string, key = string, version_id = optional(string) }), null)
     ecr_image_uri                     = optional(string, null)
-    security_group_id                 = optional(string, null) # Agent runner security group ID (queue mode only). If not provided, a new one will be created
+    security_group_id                 = optional(string, null) # Agent runner security group ID. If not provided, a new one will be created
   })
   default = {}
   validation {
-    condition     = (!var.queue_mode || var.agent_runner.package_type != "S3Zip" || try(var.agent_runner.package_path, null) != null || try(var.agent_runner.lambda_package_s3, null) != null)
-    error_message = "agent_runner: when queue_mode is true and package_type is S3Zip, at least one of package_path or lambda_package_s3 must be set."
+    condition     = var.agent_runner.package_type != "LocalZip" || try(var.agent_runner.package_path, null) != null
+    error_message = "agent_runner: when package_type is LocalZip (the default), package_path must be set: every request goes through this Lambda."
   }
   validation {
-    condition     = (!var.queue_mode || var.agent_runner.package_type != "Image" || try(var.agent_runner.package_path, null) != null || try(var.agent_runner.ecr_image_uri, null) != null)
-    error_message = "agent_runner: when queue_mode is true and package_type is Image, at least one of package_path or ecr_image_uri must be set."
+    condition     = (var.agent_runner.package_type != "S3Zip" || try(var.agent_runner.package_path, null) != null || try(var.agent_runner.lambda_package_s3, null) != null)
+    error_message = "agent_runner: when package_type is S3Zip, at least one of package_path or lambda_package_s3 must be set."
+  }
+  validation {
+    condition     = (var.agent_runner.package_type != "Image" || try(var.agent_runner.package_path, null) != null || try(var.agent_runner.ecr_image_uri, null) != null)
+    error_message = "agent_runner: when package_type is Image, at least one of package_path or ecr_image_uri must be set."
   }
   validation {
     condition     = !(try(var.agent_runner.package_path, null) != null && try(var.agent_runner.lambda_package_s3, null) != null)
@@ -466,16 +446,20 @@ variable "response_handler" {
     environment_variables             = optional(map(string), {})
     lambda_package_s3                 = optional(object({ bucket = string, key = string, version_id = optional(string) }), null)
     ecr_image_uri                     = optional(string, null)
-    security_group_id                 = optional(string, null) # Response handler security group ID (queue mode only). If not provided, a new one will be created
+    security_group_id                 = optional(string, null) # Response handler security group ID. If not provided, a new one will be created
   })
   default = {}
   validation {
-    condition     = (!var.queue_mode || var.response_handler.package_type != "S3Zip" || try(var.response_handler.package_path, null) != null || try(var.response_handler.lambda_package_s3, null) != null)
-    error_message = "response_handler: when queue_mode is true and package_type is S3Zip, at least one of package_path or lambda_package_s3 must be set."
+    condition     = var.response_handler.package_type != "LocalZip" || try(var.response_handler.package_path, null) != null
+    error_message = "response_handler: when package_type is LocalZip (the default), package_path must be set: every request goes through this Lambda."
   }
   validation {
-    condition     = (!var.queue_mode || var.response_handler.package_type != "Image" || try(var.response_handler.package_path, null) != null || try(var.response_handler.ecr_image_uri, null) != null)
-    error_message = "response_handler: when queue_mode is true and package_type is Image, at least one of package_path or ecr_image_uri must be set."
+    condition     = (var.response_handler.package_type != "S3Zip" || try(var.response_handler.package_path, null) != null || try(var.response_handler.lambda_package_s3, null) != null)
+    error_message = "response_handler: when package_type is S3Zip, at least one of package_path or lambda_package_s3 must be set."
+  }
+  validation {
+    condition     = (var.response_handler.package_type != "Image" || try(var.response_handler.package_path, null) != null || try(var.response_handler.ecr_image_uri, null) != null)
+    error_message = "response_handler: when package_type is Image, at least one of package_path or ecr_image_uri must be set."
   }
   validation {
     condition     = !(try(var.response_handler.package_path, null) != null && try(var.response_handler.lambda_package_s3, null) != null)
@@ -537,8 +521,8 @@ variable "queue_config" {
   })
   default = {}
   validation {
-    condition     = !var.queue_mode || var.queue_config != null
-    error_message = "queue_config must NOT be null when queue_mode is true. You may leave it without defining (it will use the default) or define the object's parameters, but it cannot be null."
+    condition     = var.queue_config != null
+    error_message = "queue_config must not be null. Leave it out to use the defaults, or set its parameters, but do not set it to null."
   }
 }
 

@@ -25,7 +25,7 @@ A2A / MCP client --> API Gateway (no authorizer on these routes)
 
 - **Request-handler Lambda**: the chat route, plus every `/a2a` and `/mcp` call. `lambda_request_handler.py` registers the
   agents, builds `LambdaProtocolHost()`, and registers its `handle` for every `/a2a` and `/mcp` route with `@Lambda.register`. The host runs
-  the same FastAPI app the pipeline's `IOHandler` serves, so the A2A and MCP code is not copied.
+  the same FastAPI app the pipeline's `RESTGateway` serves, so the A2A and MCP code is not copied.
 - **Agent-runner Lambda**: runs the agent. Nothing in it mentions A2A or MCP.
 - **Response-handler Lambda**: stores each reply for the caller waiting on it.
 - **Authorizer Lambda**: `lambda_auth.py`, for the chat route only; A2A and MCP are authenticated in the request handler.

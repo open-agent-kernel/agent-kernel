@@ -1125,7 +1125,7 @@ mode.
 **Notes**:
 - Queues and response_store are required for the REST modes
 - For the WebSocket modes, queues are optional but response_store is not used since responses are broadcast directly through the WebSocket connection
-- When queues are not configured, the request handler processes requests directly without queuing
+- When queues are not configured, `RESTGateway.run()` uses the in-memory queue and runs the agent runner in the same process: every request still goes through the queue
 - `execution.queues.type` is mandatory whenever an `execution.queues` block is declared: the transport is what decides the topology, and the queue URLs a deployment injects per component are never used to infer it
 
 ### Logging Configuration (Optional)

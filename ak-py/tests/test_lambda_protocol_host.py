@@ -32,7 +32,7 @@ from agentkernel.deployment.aws.serverless.aklambda import Lambda
 from agentkernel.deployment.aws.serverless.core.event_translator import LambdaEventTranslator
 from agentkernel.deployment.aws.serverless.core.protocol_host import AppLifespan, LambdaProtocolHost
 from agentkernel.deployment.aws.serverless.core.protocol_paths import ProtocolPaths
-from agentkernel.pipeline.request_handler import QueuedReply, ReplyTimeoutError
+from agentkernel.pipeline.client import QueuedReply, ReplyTimeoutError
 
 translator = LambdaEventTranslator()
 
@@ -304,7 +304,7 @@ class _Agent(Agent):
 
 
 class FakeQueue:
-    """Stands in for the ``RestHandler`` queue client of both surfaces: records each call, then answers or raises."""
+    """Stands in for the ``PipelineClient`` queue client of both surfaces: records each call, then answers or raises."""
 
     def __init__(self, reply: QueuedReply | None = None, delay: float = 0.0, raises: Exception | None = None):
         self.reply = reply
@@ -323,7 +323,7 @@ class FakeQueue:
 
 def _queued(text: str = "pong") -> QueuedReply:
     """The reply a runner really stores: the body ``ResponseBuilder`` builds from an agent reply."""
-    _status, body = ResponseBuilder.build_response(200, "s1", rest_api_mode=False, result=AgentReplyText(response=text))
+    _status, body = ResponseBuilder.build_response(200, "s1", result=AgentReplyText(response=text))
     return QueuedReply(request_id="r1", status_code=200, body=body)
 
 

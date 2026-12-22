@@ -185,7 +185,7 @@ whole at `/var/run/secrets/agentkernel/<name>`. A listed Secret that does not ex
 `ContainerCreating` with a `FailedMount` event. To add a Secret, create it, add it to `secretStore.secrets`
 and roll out; a new key in an already-listed Secret needs no values change.
 
-- **Placement:** only the tier that executes agents gets the mounts — `agent-runner`, or `io-handler` in the
+- **Placement:** only the tier that executes agents gets the mounts — `agent-runner`, or `rest-gateway` in the
   single-process profile (`agentRunner.enabled: false` and `transport.type: in_memory`). The `ws-gateway` and
   `sandbox-worker` never mount. `secretStore.enabled` with no agent-executing tier, an empty list, a duplicate
   name or an entry without a string name fails `helm template` / `install`.
@@ -315,12 +315,12 @@ Both the serverless and containerized Terraform modules take an `ssm_enabled` fl
 set, it grants `ssm:GetParameter` on `/ak/<prefix>/*` and injects `AK_SECRET__PREFIX = <prefix>` into every
 tier that resolves framework credentials:
 
-| Module | `queue_mode = false` | `queue_mode = true` |
-| --- | --- | --- |
-| Serverless | request handler | request handler (webhook verification), agent runner, response handler (integration delivery) |
-| Containerized | REST service | REST service (webhook verification and integration delivery), agent runner |
+| Module | Tiers |
+| --- | --- |
+| Serverless | request handler (webhook verification), agent runner, response handler (integration delivery) |
+| Containerized | REST service (webhook verification and integration delivery), agent runner |
 
-The WebSocket connection handler never receives SSM access. In queue mode the request and response tiers
+The WebSocket connection handler never receives SSM access. The request and response tiers
 need it only for messaging-integration credentials; an application without integrations reads nothing
 there.
 

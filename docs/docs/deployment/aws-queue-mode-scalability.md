@@ -31,7 +31,7 @@ Request Handler → Input Queue → Agent Runner → Output Queue → Response H
 ```
 
 - On ECS, the shared pipeline `AgentRunner` polls an input SQS queue and writes results to an
-  output queue, while `IOHandler` runs the REST/WebSocket API and the `ResponseHandler` as two
+  output queue, while `RESTGateway` runs the REST/WebSocket API and the `ResponseHandler` as two
   peer threads via `ThreadRunner`.
 - On Lambda, `LambdaSQSConsumer` is push-triggered by an SQS Event Source Mapping and returns
   `{"batchItemFailures": ...}` for partial-batch retry.
@@ -64,7 +64,7 @@ streaming goes over a **WebSocket** connection (`execution_mode = "websocket_str
 `STREAM_CHUNK` push per token), never as chunked HTTP/SSE: API Gateway's Lambda integration can't
 stream an SSE response the way a long-lived process can. On **ECS** the ingress service is a
 long-lived container behind a streaming REST API Gateway, so `execution_mode = "rest_streaming"`
-serves SSE in queue mode too, provided the response store can stream chunks (Redis or Valkey; see
+serves SSE, provided the response store can stream chunks (Redis or Valkey; see
 [AWS Containerized](./aws-containerized)). The queue *contract* is the same either way: the Agent
 Runner still emits one output-queue message per chunk.
 :::
@@ -217,7 +217,7 @@ graph TB
 ### Request Flow
 
 Same four modes as SQS + Lambda, with the roles of Request Handler / Response Handler collapsed
-into two threads of one **IO container** (`IOHandler`, via `ThreadRunner`):
+into two threads of one **IO container** (`RESTGateway`, via `ThreadRunner`):
 
 - **Thread 1** runs the REST or WebSocket API: enqueues requests and, for `rest` and `rest_polling`, reads
   the response store or returns a `request_id` immediately.

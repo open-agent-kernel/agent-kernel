@@ -1,6 +1,6 @@
 """Request-handler Lambda: the chat route, plus A2A and MCP.
 
-LambdaProtocolHost runs the same FastAPI app the pipeline's IOHandler serves (the A2A routes per agent, and the MCP
+LambdaProtocolHost runs the same FastAPI app the pipeline's RESTGateway serves (the A2A routes per agent, and the MCP
 mount) on the API Gateway events registered below. Each call is enqueued like a REST chat request, runs on the
 agent-runner Lambda, and its reply is read back from the response store: this Lambda never runs a model.
 

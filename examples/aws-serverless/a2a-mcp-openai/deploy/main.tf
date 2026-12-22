@@ -10,8 +10,7 @@ module "serverless_agents" {
   vpc_id               = var.vpc_id
   private_subnet_ids   = var.private_subnet_ids
 
-  # A2A and MCP need the queue pipeline (every call is enqueued) and a REST execution mode.
-  queue_mode                     = true
+  # A2A and MCP need a REST execution mode (every call is enqueued).
   execution_mode                 = "rest"
   create_dynamodb_memory_table   = true
   create_dynamodb_response_store = true

@@ -24,7 +24,7 @@ module "containerized_agents" {
   # resolves OPENAI_API_KEY from /ak/<prefix>/<key lowercased> (config.yaml `secret:` block)
   ssm_enabled = true
 
-  # REST/IO service (IOHandler): serves the chat route, enqueues the request, then streams the
+  # REST service (RESTGateway): serves the chat route, enqueues the request, then streams the
   # reply chunks back out of the response store as text/event-stream.
   rest_service = {
     alb_security_group_id         = var.alb_security_group_id
@@ -39,7 +39,6 @@ module "containerized_agents" {
   }
 
   # Queue mode + SSE: rest_streaming holds the request open and sends the reply in chunks.
-  queue_mode     = true
   execution_mode = "rest_streaming"
 
   # A stream is bounded by two independent caps, so both are raised here for the measurement runs.

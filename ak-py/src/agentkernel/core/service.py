@@ -56,7 +56,7 @@ class AgentService:
 
         A named agent must be known to the agent registry, and an unnamed request needs the
         registry to know at least one agent to default to. The registry is asked, not this
-        process's own agents, so a process that only accepts requests (the io handler over a
+        process's own agents, so a process that only accepts requests (the REST gateway over a
         shared registry) answers for agents another process hosts; select() still needs the agent
         to be hosted here. Surfaces that commit state before the agent ever runs — a thread
         write, a scheduled task — call this first, so a request that could never be answered

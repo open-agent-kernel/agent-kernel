@@ -35,8 +35,6 @@ module "containerized_agents" {
   create_dynamodb_memory_table = true
 
   # ---- Queue Mode ----
-  # Enable queue-based execution for scalable, async processing
-  queue_mode     = true
   execution_mode = "rest" # "rest" | "rest_streaming" | "rest_polling"
 
   # ---- Secret Resolution ----

@@ -8,11 +8,10 @@ Deploy agents to AWS Lambda for auto-scaling, serverless execution.
 
 ## Execution Modes at a Glance
 
-The serverless stack supports four execution modes (`execution.mode` / Terraform `execution_mode`), one name per reply shape, plus a simple no-queue deployment:
+The serverless stack supports four execution modes (`execution.mode` / Terraform `execution_mode`), one name per reply shape. Every mode runs the agent in its own Lambda behind SQS. Upgrading a deployment from an earlier release? See [Migrate to Queue Mode](./migrate-to-queue-mode).
 
 | Mode | Transport | Reply delivery | Lambdas required |
 |------|-----------|----------------|------------------|
-| Simple (no queue) | REST | JSON on the same connection | Request handler only |
 | `rest` | REST | JSON on the same connection - request handler polls the response store server-side | Request handler, agent runner, response handler |
 | `rest_polling` | REST | `202 ACCEPTED` + `request_id`; client polls `GET` | Request handler, agent runner, response handler |
 | `websocket` | WebSocket | Single `CHAT_RESPONSE` push when the agent finishes | Request handler, agent runner, response handler, WS connection handler |
@@ -26,22 +25,7 @@ Token streaming on AWS serverless is delivered over **WebSocket**, not SSE; API 
 
 ## Architecture
 
-### Simple Mode: single request-handler Lambda (no queues)
-```mermaid
-graph LR
-    A[User] <--> B[API Gateway]
-    B <--> C[Lambda Authorizer]
-    B <--> D[Lambda Function]
-    D --> E[OAK Runtime]
-    E <--> F[Your Agent]
-    D <--> G[Redis/ElastiCache]
-    D <--> H[DynamoDB]
-    
-    style C fill:#ff9900,stroke:#fff,stroke-width:2px,color:#fff
-    style D fill:#FF5E32,stroke:#fff,stroke-width:2px,color:#02284F
-```
-
-### Queue Based Execution: using queues to improve the scalability (recommended for prod)
+### Queue-based execution
 #### `rest` and `rest_polling` modes
 ```mermaid
 graph LR
@@ -119,27 +103,11 @@ graph LR
     style I fill:#FF5E32,stroke:#fff,stroke-width:2px,color:#02284F
 ```
 
-#### `websocket_streaming` (WebSocket token streaming): direct (no queues)
-```mermaid
-graph LR
-    A[User] <--> B[WebSocket API Gateway]
-    B --> C[WS Connection Handler Lambda]
-    B --> D[Request Handler Lambda]
-
-    C --> E[DynamoDB Connection Table]
-    D -->|STREAM_CHUNK per token| B
-    D <--> F[Session Store]
-    D <--> G[Your Agent]
-
-    style C fill:#FF5E32,stroke:#fff,stroke-width:2px,color:#02284F
-    style D fill:#FF5E32,stroke:#fff,stroke-width:2px,color:#02284F
-```
-
-The request handler receives the incoming API request, the agent runner executes the agent logic, and the response handler persists outbound messages to the configured response store. In queue-backed modes, the three-lambda split keeps request ingestion, execution, and response persistence independent.
+The request handler receives the incoming API request, the agent runner executes the agent logic, and the response handler persists outbound messages to the configured response store. The three-Lambda split keeps request ingestion, execution, and response persistence independent.
 
 In **`websocket` mode**, the full agent response is buffered and sent as a single `CHAT_RESPONSE` message once the agent finishes.
 
-With `websocket_streaming`, each stream event is sent as a separate `STREAM_CHUNK` message as soon as it is produced, giving the client the answer's text deltas, the agent's reasoning, and its tool calls as they happen. With queues enabled, `ServerlessStreamAgentRunner` publishes one SQS message per chunk; the response handler then broadcasts each chunk individually via WebSocket. Without queues, the request handler Lambda streams chunks directly through the WebSocket connection.
+With `websocket_streaming`, each stream event is sent as a separate `STREAM_CHUNK` message as soon as it is produced, giving the client the answer's text deltas, the agent's reasoning, and its tool calls as they happen. `ServerlessStreamAgentRunner` publishes one SQS message per chunk; the response handler then broadcasts each chunk individually via WebSocket.
 
 ## Prerequisites
 
@@ -221,17 +189,11 @@ terraform init && terraform apply
 
 ## Lambda Handler
 
-Your agent code remains the same, just import the Lambda handler:
+The request handler Lambda serves the chat route and your custom routes; your agents live in the agent runner Lambda (see [Queue Mode](#queue-mode)):
 
 ```python
 import json
-from agents import Agent as OpenAIAgent
-from agentkernel.openai import OpenAIModule
 from agentkernel.aws import Lambda
-
-agent = OpenAIAgent(name="assistant", ...)
-
-OpenAIModule([agent])
 
 @Lambda.register("/app", method="GET")
 def custom_app_handler(event, context):
@@ -414,15 +376,17 @@ The Terraform module is unchanged by the identity layer: `handler_path` still na
 
 ### Deployment Packages
 
-You need two separate deployment packages:
+You need separate deployment packages:
 
-1. **Main Lambda Package** - Contains your agent logic and backend code
+1. **Lambda Packages** - One each for the request handler, the agent runner (your agent logic) and the response handler; see [Queue Mode](#queue-mode)
 2. **Auth Lambda Package** - Contains only the authentication logic (if enabled)
 
 **File Structure Example:**
 ```
 your-project/
-├── lambda.py              # Main agent handler
+├── lambda_request_handler.py   # Request handler
+├── lambda_agent_runner.py     # Agent runner: your agents
+├── lambda_response_handler.py # Response handler
 ├── lambda_auth.py         # Authorizer handler
 ├── build.sh               # Build script for dependencies
 ├── config.yaml            # Configuration file
@@ -434,7 +398,9 @@ your-project/
 │   ├── variables.tf      # Terraform variables
 │   ├── outputs.tf        # Terraform outputs
 │   └── terraform.tfvars  # Terraform variable values
-├── dist/                 # Main Lambda package directory
+├── dist_request_handler/  # One package directory per Lambda
+├── dist_agent_runner/
+├── dist_response_handler/
 ├── dist_auth/            # Authorizer package directory
 └── dist_auth.zip         # Authorizer package zip file
 ```
@@ -446,22 +412,19 @@ The deployment script automatically creates both packages:
 #!/bin/bash
 set -e # exit if any command in this script fails
 
-# Create main lambda deployment package
-echo "Creating main deployment package..."
+# Create one package per Lambda: request handler, agent runner, response handler
+echo "Creating Lambda deployment packages..."
 create_deployment_package() {
     pushd ../
-    rm -rf dist
-    mkdir -p dist/data
-    uv export --no-hashes > requirements.txt
-    if [[ ${1-} != "local" ]]; then
-      uv pip install -r requirements.txt --target=dist/data
-    else
-      uv pip install -r requirements.txt --target=dist/data  --find-links ../../../ak-py/dist
-      uv pip install --force-reinstall --target=dist/data --find-links ../../../ak-py/dist agentkernel[openai,redis,auth] --no-cache-dir
-    fi
-    cp -r lambda.py config.yaml dist/data
+    for tier in request_handler agent_runner response_handler; do
+        rm -rf dist_$tier
+        mkdir -p dist_$tier/data
+        uv export --extra $tier --no-hashes > requirements.txt
+        uv pip install -r requirements.txt --target=dist_$tier/data
+        cp -r lambda_$tier.py config.yaml dist_$tier/data
+        cp deploy/Dockerfile.$tier dist_$tier/Dockerfile
+    done
     popd || exit 1
-    cp Dockerfile ../dist/
 }
 
 # Create auth deployment package
@@ -490,23 +453,21 @@ terraform init
 terraform apply
 ```
 
-The auth package script should run automatically when executing `./deploy.sh`. You can customize the script paths and structure, but you must provide two separate packages to the Terraform configuration via the `package_path` (for main Lambda) and `authorizer.package_path` (for auth Lambda) variables.
+The auth package script should run automatically when executing `./deploy.sh`. You can customize the script paths and structure, but you must provide the packages to the Terraform configuration via each Lambda's `package_path` (`request_handler`, `agent_runner`, `response_handler`) and `authorizer.package_path` (for auth Lambda).
 
 ## Queue Mode
 
-Queue mode is a Terraform configuration that enables SQS-driven asynchronous processing. When `queue_mode = true`, the infrastructure creates input and output SQS queues, an agent runner Lambda to process queued requests, and a response handler Lambda to store responses. When `queue_mode = false`, only the request handler Lambda is used for direct synchronous processing.
-
-At runtime, queue mode is determined by whether queue URLs are configured in the execution configuration (`execution.queues.input.url`). This allows the same Lambda code to work in both modes based on configuration.
+Every deployment runs on SQS: the module creates input and output SQS queues, an agent runner Lambda to process queued requests, and a response handler Lambda to store responses. It injects the queue URLs (`execution.queues.input.url`), and the request handler refuses to start without them and a response store.
 
 ### Lambda Handlers
 
-**If queue mode is disabled, only the request handler is needed. If queue mode is enabled, you need all these Lambda handlers: request handler, agent runner, and response handler. For the WebSocket mode (`execution_mode = "websocket"` or `"websocket_streaming"`), you additionally need a WebSocket connection handler.**
+**You need all these Lambda handlers: request handler, agent runner, and response handler. For the WebSocket modes (`execution_mode = "websocket"` or `"websocket_streaming"`), you additionally need a WebSocket connection handler.**
 
 #### 1. Request Handler
 
 We can have our normal lambda handler (without having Agents and Modules) and also expose custom routes by registering additional handlers.
 
-> **IMPORTANT NOTE: Agents must not be written and integrated with Modules (eg: `OpenAIModule`, `CrewAIModule`, etc) in this Lambda when using Queue Mode. These Agents and Modules must be defined in the Agent Runner when using Queue Mode**
+> **IMPORTANT NOTE: Agents must not be written and integrated with Modules (eg: `OpenAIModule`, `CrewAIModule`, etc) in this Lambda. These Agents and Modules must be defined in the Agent Runner**
 
 ```python
 import json
@@ -730,7 +691,7 @@ For production deployments, it is recommended to build and publish Lambda artifa
 | `Image`      | `package_path` (Terraform builds image)     | `ecr_image_uri` (CI/CD builds and pushes image/ Already built and pushed to an ECR) |
 
 
-**Example: scalable queue mode with S3 ZIPs and an ECR image**
+**Example: S3 ZIPs and an ECR image**
 
 ```hcl
 request_handler = {
@@ -945,7 +906,7 @@ All messages pushed to the client carry a `type` field:
 |------|--------------|----------------|
 | `CHAT_RESPONSE` | `websocket` | `result`, `session_id` - complete agent response sent once |
 | `STREAM_CHUNK` | `websocket_streaming` | `delta` (token text), `done` (bool), `session_id`; on error: `error`, `done: true`, `session_id` |
-| `CHAT_QUEUED` | either | `status`, `message`, `request_id` - queue acknowledgement (queue mode only) |
+| `CHAT_QUEUED` | either | `status`, `message`, `request_id` - queue acknowledgement |
 | `SYSTEM_RESPONSE` | either | `status`, `message` - unknown route or internal error |
 
 **Custom Routes**
@@ -1005,19 +966,15 @@ The AWS serverless runtime supports these execution modes:
 - `rest_polling` - Asynchronous REST: submits request to SQS queue via POST and returns immediately with ACCEPTED status and a request_id, then poll for response via GET using the same request_id
 - `websocket` / `websocket_streaming` - WebSocket delivery. Requires WebSocket API and `websocket_api` configuration. Response store is not used. The name picks the delivery:
   - `websocket` - Full-response WebSocket: buffers the complete agent response and broadcasts it as a single `CHAT_RESPONSE` message via WebSocket once the agent finishes.
-  - `websocket_streaming` - Event-level WebSocket streaming: sends each stream event as a separate `STREAM_CHUNK` message via WebSocket as soon as it is produced. Uses `ServerlessStreamAgentRunner` when queues are configured, or direct in-Lambda streaming when queues are disabled.
+  - `websocket_streaming` - Event-level WebSocket streaming: sends each stream event as a separate `STREAM_CHUNK` message via WebSocket as soon as it is produced. Uses `ServerlessStreamAgentRunner`.
 
-**Queue Mode Interaction**:
-- When queues are configured (`execution.queues.input.url` is set), the request handler sends messages to the SQS input queue
-- When queues are not configured, the request handler processes requests directly without queuing
-- For `websocket`, queue mode can be enabled or disabled:
-  - Queue enabled: messages go to SQS input queue; the agent runner processes the full request and sends the complete response to the output queue; the response handler broadcasts it via WebSocket as a `CHAT_RESPONSE` message
-  - Queue disabled: the request handler Lambda runs the agent directly and broadcasts the full response via WebSocket
-- For `websocket_streaming`, queue mode can be enabled or disabled:
-  - Queue enabled: messages go to SQS input queue; `ServerlessStreamAgentRunner` sends each streamed token as a separate SQS message to the output queue; the response handler broadcasts each chunk via WebSocket wrapped in a `STREAM_CHUNK` envelope
-  - Queue disabled: the request handler Lambda streams each token directly to the WebSocket client via `STREAM_CHUNK` messages without touching SQS
+**Queue Interaction**:
+- The request handler sends every chat message to the SQS input queue, and refuses to start without `execution.queues.input.url`
+- File and image bytes never ride the queue: the request handler saves them to the attachment store and queues only their ids, which the agent runner resolves. A request carrying base64 files therefore needs `multimodal.enabled` with `storage_type: redis` or `dynamodb` (with `create_dynamodb_multimodal_memory_table = true` the table reaches the request handler too); otherwise it is refused with a 400 naming the setting. Links (`http://`, `https://`, `s3://`) travel as they are
+- For `websocket`, the agent runner processes the full request and sends the complete response to the output queue; the response handler broadcasts it via WebSocket as a `CHAT_RESPONSE` message
+- For `websocket_streaming`, `ServerlessStreamAgentRunner` sends each streamed token as a separate SQS message to the output queue; the response handler broadcasts each chunk via WebSocket wrapped in a `STREAM_CHUNK` envelope
 
-When you use queue-backed execution, configure the `execution` block:
+Configure the `execution` block:
 
 - `execution.mode` - selects the runtime mode (one of the four names this stack accepts)
 - Lambda serves the streaming reply over WebSocket only: `websocket_streaming` works, while `rest_streaming` (SSE) is refused at `terraform plan`, by the REST router at startup and by `LambdaWebhookHost`
@@ -1184,13 +1141,11 @@ The package must carry the `config.yaml` with the `identity` block; pass whateve
 
 ### Queue Configuration (`queue_config`)
 
-When `queue_mode = true`, the `queue_config` block controls SQS queue behaviour. All fields are optional and have defaults:
+The `queue_config` block controls SQS queue behaviour. All fields are optional and have defaults:
 
 ```hcl
 module "serverless_agents" {
   # ...
-  queue_mode = true
-
   queue_config = {
     # Queue names
     input_queue_name  = "input-queue"
@@ -1242,16 +1197,14 @@ module "serverless_agents" {
 ### Scheduling (EventBridge Scheduler)
 
 Deferred and recurring chats run on AWS EventBridge Scheduler, which delivers each occurrence as a
-trigger message to the Input Queue. **Scheduling requires `queue_mode = true`**: there is no
-non-queue path for it.
+trigger message to the Input Queue.
 
 | Variable | Description | Type | Default |
 |---|---|---|---|
-| `enable_scheduling` | Create the EventBridge Scheduler schedule group and the execution role Scheduler assumes to deliver triggers to the Input Queue, grant both Lambda roles `scheduler:*Schedule` + `iam:PassRole`, and inject `AK_SCHEDULE__PROVIDER__EVENTBRIDGE__GROUP_NAME` / `__ROLE_ARN` / `__QUEUE_ARN`. Requires `queue_mode = true`. | `bool` | `false` |
+| `enable_scheduling` | Create the EventBridge Scheduler schedule group and the execution role Scheduler assumes to deliver triggers to the Input Queue, grant both Lambda roles `scheduler:*Schedule` + `iam:PassRole`, and inject `AK_SCHEDULE__PROVIDER__EVENTBRIDGE__GROUP_NAME` / `__ROLE_ARN` / `__QUEUE_ARN`. | `bool` | `false` |
 | `create_dynamodb_schedule_table` | Create the DynamoDB schedule store table (partition `task_id`, no sort key, no GSI, TTL on `expiry_time`) and inject its generated name as `AK_SCHEDULE__STORE__DYNAMODB__TABLE_NAME` into both Lambdas | `bool` | `false` |
 
 ```hcl
-queue_mode                     = true
 enable_scheduling              = true
 create_dynamodb_schedule_table = true
 ```
@@ -1319,7 +1272,7 @@ passed through Terraform as environment variables. One variable, `false` by defa
 
 | Variable | Description | Type | Default |
 |---|---|---|---|
-| `ssm_enabled` | Grant the Lambdas that resolve framework credentials (the request handler; plus the agent runner and the response handler when `queue_mode = true`; never the WebSocket connection handler) `ssm:GetParameter` (and nothing else) on `arn:aws:ssm:<region>:<account>:parameter/ak/<prefix>/*` and inject `AK_SECRET__PREFIX = <prefix>` | `bool` | `false` |
+| `ssm_enabled` | Grant the Lambdas that resolve framework credentials (the request handler, the agent runner and the response handler; never the WebSocket connection handler) `ssm:GetParameter` (and nothing else) on `arn:aws:ssm:<region>:<account>:parameter/ak/<prefix>/*` and inject `AK_SECRET__PREFIX = <prefix>` | `bool` | `false` |
 
 ```hcl
 ssm_enabled = true
@@ -1353,7 +1306,7 @@ and for the application side (resolution order, caching, rotation) see the
 ## Messaging integrations
 
 Slack, Teams, WhatsApp, Messenger, Instagram and Telegram run on Lambda in the REST modes
-(`rest`, `rest_polling`) with `queue_mode = true`. The platform's webhook reaches the
+(`rest`, `rest_polling`). The platform's webhook reaches the
 request-handler Lambda, which verifies, acknowledges and enqueues each message; the agent runs behind
 the Input Queue; and the response-handler Lambda delivers the reply back to the platform.
 [`examples/aws-serverless/slack-openai`](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-serverless/slack-openai)
@@ -1370,7 +1323,7 @@ Platform --webhook--> API Gateway --> Authorizer (bypass) --> Request-handler La
 
 ### Receiving webhooks
 
-Wrap the same `WebhookRESTRequestHandler` an app passes to the pipeline's `IOHandler.run` in a
+Wrap the same `WebhookRESTRequestHandler` an app passes to the pipeline's `RESTGateway.run` in a
 `LambdaWebhookHost`, at module scope in the request-handler Lambda, and register its `handle` on the
 adapter's webhook path with `Lambda.register`, like any custom route:
 
@@ -1420,8 +1373,7 @@ rather than dropping deliveries later, when:
 
 - the handler is not a `WebhookRESTRequestHandler` (`TypeError`);
 - `execution.mode` is not `rest` or `rest_polling`;
-- the queue transport is not `sqs` (set `queue_mode = true` in Terraform and `execution.queues.type: sqs`
-  in `config.yaml`);
+- the queue transport is not `sqs` (set `execution.queues.type: sqs` in `config.yaml`);
 - `API_BASE_PATH`, `API_VERSION` or `AGENT_ENDPOINT` is unset (the module always sets them);
 - the adapter's verification secret is unset: `whatsapp.app_secret`, `messenger.app_secret`,
   `instagram.app_secret` or `telegram.webhook_secret`. Behind the authorizer's bypass the adapter's own
@@ -1502,7 +1454,7 @@ and one reply.
   the chat route on the same Lambda polls it. Integration replies never use it.
 - Attachments need `multimodal.enabled` with a store every Lambda can reach: adapters download and
   store them at the edge. With `create_dynamodb_multimodal_memory_table = true` the table reaches the
-  request handler too, in queue mode. A Redis or Valkey store needs network reach from the request
+  request handler too. A Redis or Valkey store needs network reach from the request
   handler.
 
 ### Limits
@@ -1514,7 +1466,7 @@ and one reply.
 ## A2A and MCP on Lambda
 
 The request-handler Lambda can serve [A2A](../api/a2a-server.md) and [MCP](../api/mcp-server.md) next to the chat route, in the
-REST modes (`rest`, `rest_polling`) with `queue_mode = true`. Both reach the agent the way chat does: the request handler
+REST modes (`rest`, `rest_polling`). Both reach the agent the way chat does: the request handler
 enqueues the call, the agent-runner Lambda runs it, and the request handler reads the reply from the response store. The queue
 workers are unchanged.
 [`examples/aws-serverless/a2a-mcp-openai`](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/aws-serverless/a2a-mcp-openai)
@@ -1569,7 +1521,7 @@ def mcp(event, context):
 handler = Lambda.handler
 ```
 
-The host runs the same FastAPI app the pipeline's `IOHandler` serves, so the A2A and MCP code is not copied. Enable the
+The host runs the same FastAPI app `RESTGateway` serves, so the A2A and MCP code is not copied. Enable the
 protocols in `config.yaml` as usual (`a2a.enabled`, `mcp.enabled`, `mcp.stateless_http: true`).
 
 ### Terraform
@@ -1580,13 +1532,12 @@ Set the two flags on the `ak-serverless` module. Each adds the `/a2a` or `/mcp` 
 ```hcl
 module "ak_serverless" {
   # ...
-  queue_mode        = true
   enable_a2a_server = true
   enable_mcp_server = true
 }
 ```
 
-Both flags need `queue_mode = true` and a REST `execution_mode` (`rest` or `rest_polling`), which the module checks at plan; the request handler refuses the WebSocket modes again when it starts.
+Both flags need a REST `execution_mode` (`rest` or `rest_polling`), which the module checks at plan; the request handler refuses the WebSocket modes again when it starts.
 
 ### Authentication
 
@@ -1617,7 +1568,7 @@ URL (after the first deploy, or up front with a custom domain).
 
 ### Session store
 
-Registering an agent builds the runtime's session store. In queue mode the module gives the request handler no session table
+Registering an agent builds the runtime's session store. The module gives the request handler no session table
 (the agent runner owns the sessions), so a `dynamodb` session type in `config.yaml` fails the request handler at start. Set
 `AK_SESSION__TYPE=in_memory` on the request-handler Lambda, as the example does; it never runs an agent and holds no session.
 
@@ -1628,7 +1579,7 @@ Registering an agent builds the runtime's session store. In queue mode the modul
 - **No streaming**: `message:stream` and streamed MCP replies are not supported.
 - **MCP login metadata** (RFC 9728, with an OpenID identity provider) is served at the root of the host, a path this deployment does not route, so that OAuth discovery is not supported (ECS does not route it either; tracked in #1075).
 - **Memory**: the request handler loads the agents, so deploy it as a container image with far more than the 128 MB default.
-- **WebSocket modes** (`websocket`, `websocket_streaming`) are not supported (#985); direct mode is tracked in #959.
+- **WebSocket modes** (`websocket`, `websocket_streaming`) are not supported (#985).
 
 On cold start the host checks what is specific to Lambda (a REST mode, the base-path variables, `mcp.stateless_http: true` since any call can land on another instance, the `sqs` transport, the 27 s wait budget) and the same topology checks ECS runs (a shared response store, and with `identity.credentials` a shared credential store, since the agent-runner Lambda reads the caller's token), and fails the Lambda's init with a message naming the setting. The public URLs are not checked.
 

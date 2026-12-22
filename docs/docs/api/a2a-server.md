@@ -67,10 +67,10 @@ agents it serves, so set `surfaces` in that process's configuration (or in one f
 ## Starting A2A Server
 
 ```python
-from agentkernel.api import RESTAPI
+from agentkernel.pipeline import RESTGateway
 
 if __name__ == "__main__":
-    RESTAPI.run()
+    RESTGateway.run()
 ```
 
 ### How A2A requests run
@@ -82,18 +82,18 @@ separate process only in split deployments.
 
 | How the app starts | A2A |
 |---|---|
-| `RESTAPI.run()` with no `execution.queues` block (the laptop default) | ✅ one process, in-memory queue |
-| `IOHandler.run(handlers=[...])`, any transport | ✅ through the queue |
-| `CloudRun.run()` on GCP, any transport | ✅ through the queue (it starts `IOHandler`) |
+| `RESTGateway.run()` with no `execution.queues` block (the laptop default) | ✅ one process, in-memory queue |
+| `RESTGateway.run()` on SQS, Kafka, NATS, Pub/Sub or Service Bus | ✅ through the queue, to an agent runner in its own process |
+| `CloudRun.run()` on GCP, any transport | ✅ through the queue (it starts `RESTGateway`) |
 | `LambdaProtocolHost` in the AWS Lambda request handler (REST modes, `sqs` transport) | ✅ through the queue, see [On AWS Lambda](#on-aws-lambda) |
-| `RESTAPI.run(handlers=[...])`, `RESTAPI.run()` on SQS/Kafka/NATS/Pub/Sub/Service Bus, `AWSWebsocketAPI` with no queue (with one it starts `IOHandler`) | ❌ refuses to start (`AKConfigError`): these start no agent runner |
+| `AWSWebsocketAPI.run()` on SQS | ✅ through the queue (it starts `RESTGateway`) |
 
 - **Split deployments** (SQS, Kafka, NATS, Pub/Sub or Service Bus, with the agent runner in its own process): agent
-  cards are built from the [agent registry](../core-concepts/configuration.md#agent-registry), so the IO process has
-  to know the agents. Either import the same agent modules in the IO process as in the runner, or share the registry
-  (`registry.type: redis`, `valkey` or `dynamodb`) so the IO process reads the descriptors the runner registered. Cards
-  are built once, when the IO process starts: start the runner first and let it finish loading its agents, and restart
-  the IO process after adding an agent or when it started before the runner had registered. An IO process whose
+  cards are built from the [agent registry](../core-concepts/configuration.md#agent-registry), so the web process has
+  to know the agents. Either import the same agent modules in the web process as in the runner, or share the registry
+  (`registry.type: redis`, `valkey` or `dynamodb`) so the web process reads the descriptors the runner registered. Cards
+  are built once, when the web process starts: start the runner first and let it finish loading its agents, and restart
+  the web process after adding an agent or when it started before the runner had registered. A web process whose
   registry knows no agent logs a warning and serves an empty catalog.
   A message goes to whichever agent runner takes it from the input queue, so every runner on that queue has to host
   every agent served here: a card for an agent only some of them load answers with an error whenever another takes
@@ -106,8 +106,8 @@ separate process only in split deployments.
 
 ### On AWS Lambda
 
-The request-handler Lambda serves A2A through `LambdaProtocolHost`, in `rest` or `rest_polling` with
-`queue_mode = true`. The host runs the same A2A routes the pipeline's `IOHandler` serves and hands each call to the
+The request-handler Lambda serves A2A through `LambdaProtocolHost`, in `rest` or `rest_polling`.
+The host runs the same A2A routes `RESTGateway` serves and hands each call to the
 unchanged queue workers. Set up the host, the Terraform flag (`enable_a2a_server`) and the authentication (the request handler's own `identity` block, no authorizer) as in
 [A2A and MCP on Lambda](../deployment/aws-serverless.md#a2a-and-mcp-on-lambda). On Lambda:
 

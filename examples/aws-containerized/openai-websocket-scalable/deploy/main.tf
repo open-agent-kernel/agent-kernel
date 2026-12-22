@@ -28,7 +28,6 @@ module "containerized_agents" {
   }
 
   # Queue mode + WebSocket
-  queue_mode     = true
   execution_mode = "websocket" # see ../../openai-stream-queue-mode for the websocket_streaming (token-by-token) variant
   ws_chat_route  = "chat"
 

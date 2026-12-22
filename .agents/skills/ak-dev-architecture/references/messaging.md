@@ -66,8 +66,8 @@ Platform --poll-----> PollerRunner ---------------> (same adapter surface) -----
   attachment-bearing message requires `multimodal.enabled: true` and rejects
   `storage_type: session_cache`; a message with no attachments is never rejected. Shared with the
   thread path, which supplies its own two error messages.
-- **Hosting**: `WebhookRESTRequestHandler(adapter)` mounts the adapter's routes and sets
-  `requires_pipeline = True`; its read-only `adapter` property exposes the hosted adapter. When the
+- **Hosting**: `WebhookRESTRequestHandler(adapter)` mounts the adapter's routes, served by
+  `RESTGateway.run(handlers=[...])`; its read-only `adapter` property exposes the hosted adapter. When the
   adapter's `missing_verification_settings()` is non-empty (say `whatsapp.app_secret` unset), it
   logs a WARNING at construction and enqueues every delivery with `user_id` cleared, so it runs as
   the anonymous principal: a sender id the poster chose never becomes a `messaging:` principal the
@@ -100,13 +100,13 @@ Platform --poll-----> PollerRunner ---------------> (same adapter surface) -----
   registers `handle` with one stacked `@Lambda.register` per `(path, method)`, the set `core/protocol_paths.py::ProtocolPaths.ROUTES`
   defines and the tests pin against the Terraform verbs (the router looks a route up by the API Gateway resource template,
   e.g. `/api/v1/a2a/{proxy+}`). The host runs the
-  `RESTAPI.build_app(handlers=[])` app that `IOHandler` serves, through `LambdaEventTranslator.call_app` (the ASGI
+  `RESTAPI.build_app(handlers=[])` app that `RESTGateway` serves, through `LambdaEventTranslator.call_app` (the ASGI
   `receive()` blocks until the response is complete, so the buffered MCP SSE body is not empty); the queue workers are
   unchanged. `AppLifespan` starts the app's lifespan once per execution environment. `LambdaProtocolGuard` fails the
   cold start on a non-REST mode, missing base-path variables or stateful MCP (`mcp.stateless_http`, since any call can land on another instance); when A2A or agent MCP runs (`RESTAPI.agent_protocol_surfaces()`) it
-  also requires the `sqs` transport, a wait within 27 s (`(retry_count - 1) x delay`, API Gateway's 29 s less a 2 s margin) and runs `IOHandler.check_deployment`, the ECS startup checks, so a tool-only MCP needs no queue. Auth is
+  also requires the `sqs` transport, a wait within 27 s (`(retry_count - 1) x delay`, API Gateway's 29 s less a 2 s margin) and runs `RESTGateway.check_deployment`, the ECS startup checks, so a tool-only MCP needs no queue. Auth is
   as on ECS: the routes carry no API Gateway authorizer (`authorization = "NONE"`) and the request-handler Lambda authenticates
   the bearer token through its own `identity` block (A2A: no token is the anonymous principal, which an `authorization` block granting `authenticated` refuses, a bad one a 401; MCP: either is a 401 from FastMCP). Terraform:
-  `enable_a2a_server` and `enable_mcp_server` (both need `queue_mode` and a REST `execution_mode`, checked at plan) add `proxy_routes`, one API Gateway method per verb.
+  `enable_a2a_server` and `enable_mcp_server` (both need a REST `execution_mode`, checked at plan) add `proxy_routes`, one API Gateway method per verb.
   `agentkernel.aws` exports `LambdaProtocolHost` and `ProtocolPaths` lazily. WebSocket
-  WebSocket mode (`websocket`, `websocket_streaming`) is #985; direct mode is #959.
+  mode (`websocket`, `websocket_streaming`) is #985.

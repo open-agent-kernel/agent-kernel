@@ -4,6 +4,12 @@ sidebar_position: 6
 
 # GCP Serverless (Cloud Run)
 
+:::warning Direct mode is removed in a later release
+A later release of Open Agent Kernel runs every agent behind a queue: direct mode, the `queue_mode`
+Terraform variable, `RESTAPI.run()` and `IOHandler` are removed. See
+[Migrate to queue mode](https://openagentkernel.ai/docs/next/deployment/migrate-to-queue-mode).
+:::
+
 Deploy Open Agent Kernel agents as serverless containers on **GCP Cloud Run** with scale-to-zero capability. Uses the [`open-agent-kernel/ak-serverless/google`](https://registry.terraform.io/modules/open-agent-kernel/ak-serverless/google) Terraform module.
 
 :::note Supported execution modes
