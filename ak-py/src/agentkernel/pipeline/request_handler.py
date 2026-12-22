@@ -464,19 +464,23 @@ class RequestHandler(PipelineClient, RESTRequestHandler):
         images: list[UploadFile] | None = File(None),
     ):
         """POST /api/v1/chat-multipart: uploads become base64 FileData/ImageData and flow as JSON."""
+        from ..identity.credential.manager import CredentialManager
+
         try:
-            await self._reject_user_id_form(request)
-            file_data = [
-                FileData(file_data=await self._read_upload(upload), name=upload.filename or "unknown", mime_type=upload.content_type)
-                for upload in files or []
-            ]
-            image_data = []
-            for upload in images or []:
-                if upload.content_type and not upload.content_type.startswith("image/"):
-                    raise ValueError(f"Invalid image type: {upload.content_type}")
-                image_data.append(
-                    ImageData(image_data=await self._read_upload(upload), name=upload.filename or "unknown", mime_type=upload.content_type)
-                )
+            # A refusal while the form is read answers a request no runner will see, so it releases the credential (#603).
+            async with CredentialManager.released_on_error(getattr(request.state, "principal", None)):
+                await self._reject_user_id_form(request)
+                file_data = [
+                    FileData(file_data=await self._read_upload(upload), name=upload.filename or "unknown", mime_type=upload.content_type)
+                    for upload in files or []
+                ]
+                image_data = []
+                for upload in images or []:
+                    if upload.content_type and not upload.content_type.startswith("image/"):
+                        raise ValueError(f"Invalid image type: {upload.content_type}")
+                    image_data.append(
+                        ImageData(image_data=await self._read_upload(upload), name=upload.filename or "unknown", mime_type=upload.content_type)
+                    )
         except ValueError as e:
             raise HTTPException(status_code=400, detail={"error": str(e), "session_id": session_id})
 

@@ -125,7 +125,7 @@ class LambdaProtocolHost:
         self._translator = translator or LambdaEventTranslator()
         self._base_path = f"/{os.environ['API_BASE_PATH']}/{os.environ['API_VERSION']}"
         self._wait_budget_seconds = LambdaProtocolGuard.wait_budget_seconds()
-        # An empty list, not None: None builds the direct chat routes, which run agents in this process.
+        # No chat routes: this host serves only the A2A and MCP mounts.
         self._app = RESTAPI.build_app(handlers=[])
         # The app sees the path without the API Gateway prefix, so a slash redirect would name a URL the gateway does not serve.
         self._app.router.redirect_slashes = False

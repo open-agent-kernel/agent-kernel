@@ -411,7 +411,17 @@ class ECSWebSocketRequestHandler(ECSWebSocketHandlerBase):
                 await self._offload(self._attachments.offload, body)
             except ValueError as e:
                 self._log.warning(f"Refused WebSocket chat frame: request_id={ctx.message.request_id}: {e}")
-                return self.build_error_http_response(400, str(e), user_id=ctx.user_id)
+                # Pushed over the connection: API Gateway drops a route's integration response, so the 400 alone never reaches the client.
+                refusal = self._body(str(e), success=False, user_id=ctx.user_id)
+                refusal["request_id"] = ctx.message.request_id
+                await self._offload(
+                    self.get_websocket_handler().broadcast,
+                    endpoint_url=ctx.endpoint_url,
+                    message=refusal,
+                    user_id=ctx.user_id,
+                    message_type=AWSWebSocketHandler.MessageType.SYSTEM_RESPONSE,
+                )
+                return JSONResponse(status_code=400, content=refusal)
             return await self._enqueue_chat(body, ctx.user_id, ctx.message.request_id, session_id, ctx.endpoint_url)
         except self.WSRouteError as e:
             return self.build_error_http_response(e.status_code, e.message)
@@ -510,7 +520,7 @@ class AWSWebsocketAPI(RESTAPI):
             # The chat route sends each frame with SQSHandler (`_enqueue_chat`): on any other transport it would go nowhere.
             raise AKConfigError(
                 f"AWSWebsocketAPI serves API Gateway WebSocket on ECS and needs execution.queues.type sqs, not '{transport}'; "
-                "for WebSocket on one machine use RESTGateway.run() with execution.mode async"
+                "for WebSocket on one machine use RESTGateway.run() with execution.mode websocket or websocket_streaming"
             )
         system_handler, app_handler = cls.get_default_handlers()
         all_handlers = [system_handler, app_handler, *(handlers or [])]

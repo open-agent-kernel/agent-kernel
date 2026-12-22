@@ -369,9 +369,18 @@ class SystemRoutesHandler(LambdaWSHandler):
             try:
                 self._attachments.offload(request_body)
             except ValueError as e:
-                # The client's files cannot be queued: the reason is its to fix, so it is answered, not hidden.
+                # The client's files cannot be queued: the reason is its to fix, so it is pushed over the connection
+                # (API Gateway drops a route's integration response), not hidden.
                 self._log.warning(f"Refused WebSocket request: request_id={request.request_id}: {e}")
-                return 400, self._build_lambda_response(user_id=user_id, msg=str(e), success=False)
+                refusal = self._build_lambda_response(user_id=user_id, msg=str(e), success=False)
+                refusal["request_id"] = request.request_id
+                self.broadcast(
+                    endpoint_url=LambdaWSHandler.construct_endpoint_url(event),
+                    message=refusal,
+                    user_id=user_id,
+                    message_type=self.MessageType.SYSTEM_RESPONSE,
+                )
+                return 400, refusal
 
             self._log.info(f"Sending WebSocket request to queue: request_id={request.request_id}, session_id={session_id}")
 

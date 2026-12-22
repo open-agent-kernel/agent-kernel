@@ -234,12 +234,18 @@ class DefaultEndpointsHandler:
         self._attachments.offload(request_body)
         self._retain_credential(payload, event)
         self._log.log(TRACE, "[%s] request_id=%s", TraceStage.INPUT_ENQUEUED, payload.request_id)
-        response = SQSHandler.send_message_to_input_queue(
-            message_body=request_body.model_dump(exclude_none=True),
-            attributes={"message_deduplication_id": payload.request_id},
-            request_id=payload.request_id,
-        )
-        return response
+        try:
+            return SQSHandler.send_message_to_input_queue(
+                message_body=request_body.model_dump(exclude_none=True),
+                attributes={"message_deduplication_id": payload.request_id},
+                request_id=payload.request_id,
+            )
+        except Exception:
+            # No runner will see a request whose send failed, so none will release its credential (#603).
+            from ......identity.credential.manager import CredentialManager
+
+            CredentialManager.release_for(request_body.principal)
+            raise
 
     def _get_record(self, payload: BaseRequest) -> dict[str, Any] | None:
         """

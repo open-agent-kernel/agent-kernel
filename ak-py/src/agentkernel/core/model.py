@@ -67,7 +67,8 @@ class AgentRequestAny(BaseModel):
     type: Literal["other"]
     """
 
-    content: Any
+    # Defaults to None: a null extra field is dropped by a queue body's exclude_none dump, and must still parse.
+    content: Any = None
     name: str
     type: Literal["other"] = "other"
 

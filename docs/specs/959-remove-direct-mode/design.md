@@ -350,7 +350,7 @@ flowchart LR
 - **READMEs:** `ak-py/README.md`, `ak-k8s/README.md`, and the AWS, Azure and GCP module READMEs drop
   direct mode, `queue_mode` and `RESTAPI.run`. The Azure and GCP module READMEs (including
   `ak-gcp/*/run.md` and the `common` READMEs) also drop `create_redis_cluster`.
-- **Left alone:** versioned docs (0.9.x) get a deprecation note, not edits. Blog posts and
+- **Left alone:** versioned docs (0.9.x and 0.10.1) get a deprecation note, not edits. Blog posts and
   `docs/specs/` describe the past. Only `docs/blog/2026-08-17-aws-queue-mode-scalability.md` gets an
   editor's note.
 - **Skills:**

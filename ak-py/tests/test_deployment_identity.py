@@ -584,6 +584,18 @@ class TestTheLambdaRESTRouterKeepsTheRequestsCredential:
         ref = send.call_args.kwargs["message_body"]["principal"]["credential_ref"]
         assert credentials_on_aws.store.get(ref) == b"alice-secret"
 
+    def test_a_request_whose_send_fails_releases_it(self, static_identity, credentials_on_aws):
+        # No runner will see it, so none will release it (#603).
+        handler = _endpoints_handler()
+        policy = APIGatewayAuthorizer().handle(_authorizer_event("Bearer alice-secret"))
+        event = _rest_event_with_header(policy["context"], body={**CHAT_BODY, "request_id": "r1"})
+
+        with patch(f"{REST_LAMBDA_MODULE}.SQSHandler.send_message_to_input_queue", side_effect=ConnectionError("SQS unreachable")):
+            with pytest.raises(ConnectionError):
+                handler._send_to_queue(handler._parse_body(event), event)
+
+        assert credentials_on_aws.store._entries == {}
+
     def test_parsing_a_request_keeps_nothing(self, static_identity, credentials_on_aws):
         # A poll for a reply parses the request too and runs nothing.
         policy = APIGatewayAuthorizer().handle(_authorizer_event("Bearer alice-secret"))

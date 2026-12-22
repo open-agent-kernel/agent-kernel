@@ -4,12 +4,11 @@ sidebar_position: 10
 
 # Migrate to Queue Mode
 
-Agent Kernel runs every agent behind a queue. The web process accepts a request and puts it on an input
+This guide moves an existing Open Agent Kernel (OAK) deployment to queue mode, now its only mode.
+OAK runs every agent behind a queue. The web process accepts a request and puts it on an input
 queue, an **agent runner** runs the agent, and the reply comes back through an output queue and a
 response store. The old *direct mode*, where the web process ran the agent itself, is gone, and so is
 the Terraform switch that selected it.
-
-This page lists what changes for an existing deployment and how to move it.
 
 :::tip Running locally is unchanged
 `RESTGateway.run()` with no `execution.queues` block runs the whole pipeline in one process on the
@@ -148,7 +147,9 @@ runner's may publish to the output topic, and Pub/Sub's push identity may invoke
 
 Rename the `ioHandler` key in your values file to `restGateway`, and the default command
 `app_io_handler.py` to `app_rest_gateway.py`. A values file that still sets `ioHandler` fails the render
-with a message naming the new key.
+with a message naming the new key. Upgrade with your edited values file and `--reset-values` (or no reuse
+flag): `--reuse-values` keeps the old chart's defaults, `ioHandler` included, and `--reset-then-reuse-values`
+keeps an `ioHandler` you set before, so both fail the render even after the rename.
 
 The gateway's Deployment and Service are renamed from `<fullname>-io` to `<fullname>-rest-gateway`
 (and the load-balancer Service from `<fullname>-io-lb` to `<fullname>-rest-gateway-lb`). `helm upgrade`
@@ -272,7 +273,7 @@ The web tier logs a warning at startup when it serves threads, AG-UI, A2A or age
 | `IOHandler` | `RESTGateway` |
 | `AgentRESTRequestHandler` | `RESTGateway.run()` serves the chat routes; subclass `RESTRequestHandler` for routes of your own |
 | `AgentThreadRequestHandler` | `RESTGateway.run(request_handler=ThreadRequestHandler())` |
-| `AGUIRequestHandler` | `RESTGateway.run(handlers=[AGUIPipelineRequestHandler()])` |
+| `AGUIRequestHandler` | `RESTGateway.run(handlers=[AGUIPipelineRequestHandler()])`. Image and document parts need `multimodal.enabled: true` (a 400 otherwise), and `state`, `forwardedProps` and `context` together are capped at 64 KiB per run |
 | `RestHandler` | `RequestHandler` for routes, `PipelineClient` for the send-and-wait client |
 | `agentkernel.deployment.common` (`ThreadRunner`) and `agentkernel.deployment.common.thread_runner` | `from agentkernel.pipeline import ThreadRunner` |
 | `agentkernel.deployment.common.response_store` (`ResponseStore`) | `from agentkernel.pipeline.response_store.base import ResponseStore` |
@@ -281,7 +282,7 @@ The web tier logs a warning at startup when it serves threads, AG-UI, A2A or age
 | `agentkernel.deployment.aws.core.response_store` (`ResponseStoreFactory`) | `from agentkernel.pipeline.response_store.factory import ResponseStoreFactory` |
 | `agentkernel.deployment.aws.core.response_store.dynamodb`, `.redis`, `.valkey` | `agentkernel.pipeline.response_store.dynamodb`, `.redis`, `.valkey` (same class names) |
 | `ChatService.execute`, `execute_stream`, `process_async_chat_request`, `process_stream_chat_async` | `execute_sync`, `execute_stream_sync`, `process_chat_request`, `process_stream_chat_sync` |
-| The `rest_api_mode` argument of `ChatService.build_response` | Nothing: it always returns `(status_code, body)` |
+| The `rest_api_mode` argument of `ResponseBuilder.build_response` and of `ChatService()` | Nothing: `build_response` always returns `(status_code, body)`; construct `ChatService()` with no arguments |
 | `RESTRequestHandler.requires_pipeline` | Nothing: every handler is served on the queue pipeline |
 
 ## What a single-Lambda deployment gains and loses

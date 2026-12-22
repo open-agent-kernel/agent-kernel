@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from agentkernel.core.config import _APIConfig, _ExecutionConfig, _MultimodalConfig
-from agentkernel.core.model import ChatRunRequest, ExecutionMode, Principal
+from agentkernel.core.model import BaseRunRequest, ChatRunRequest, ExecutionMode, Principal
 from agentkernel.core.multimodal.storage import AttachmentStorageManager
 from agentkernel.core.multimodal.storage.in_memory import InMemoryAttachmentStore
 from agentkernel.deployment.aws.containerized.core.api.websocket_api import ECSWebSocketRequestHandler
@@ -106,6 +106,22 @@ class TestAttachmentOffloader:
         AttachmentOffloader(transport_type="sqs").offload(body)
 
         assert body.files[0].file_data == "https://example.com/a.txt" and body.requests is None
+
+    def test_a_link_needs_no_store_that_saves_files(self, config):
+        config.multimodal = _MultimodalConfig(enabled=True, storage_type="session_cache")
+        body = ChatRunRequest(prompt="hi", session_id="s1", files=[{**FILE, "file_data": "https://example.com/a.txt"}])
+
+        AttachmentOffloader(transport_type="sqs").offload(body)
+
+        assert body.files[0].file_data == "https://example.com/a.txt" and body.requests is None
+
+    def test_a_null_extra_field_still_parses_on_the_far_side(self):
+        body = ChatRunRequest(**FILE_BODY, locale=None)
+
+        AttachmentOffloader(transport_type="sqs").offload(body)
+
+        queued = BaseRunRequest.model_validate(json.loads(body.model_dump_json(exclude_none=True)))
+        assert [req.type for req in queued.requests] == ["text", "attachment_ref", "other"]
 
     def test_a_text_chat_is_left_alone(self):
         body = ChatRunRequest(prompt="hi", session_id="s1")
@@ -226,12 +242,19 @@ class TestTheLambdaWebSocketRouter:
     def test_a_file_that_cannot_be_queued_is_a_400_naming_the_reason(self, config):
         config.multimodal = _MultimodalConfig()
 
+        handler = self._handler()
+        handler.broadcast = MagicMock()
+
         with patch(f"{WS_LAMBDA_MODULE}.SQSHandler") as sqs:
-            status, body = self._handler()._handle_chat(self._event(FILE_BODY))
+            status, body = handler._handle_chat(self._event(FILE_BODY))
 
         assert status == 400
         assert "multimodal support is disabled" in body["message"]
         sqs.send_message_to_input_queue.assert_not_called()
+        # API Gateway drops the route's own response: the reason reaches the client only as a push.
+        pushed = handler.broadcast.call_args.kwargs
+        assert (pushed["message"], pushed["message_type"]) == (body, SystemRoutesHandler.MessageType.SYSTEM_RESPONSE)
+        assert pushed["endpoint_url"] == "https://example.execute-api.us-east-1.amazonaws.com/prod"
 
 
 class TestTheECSWebSocketChatRoute:
@@ -267,10 +290,14 @@ class TestTheECSWebSocketChatRoute:
     @pytest.mark.asyncio
     async def test_a_file_that_cannot_be_queued_is_a_400_naming_the_reason(self, config):
         config.multimodal = _MultimodalConfig()
+        handler = self._handler()
 
         with patch(f"{ECS_MODULE}.SQSHandler") as sqs:
-            response = await self._handler()._handle_chat(self._request(FILE_BODY))
+            response = await handler._handle_chat(self._request(FILE_BODY))
 
         assert response.status_code == 400
         assert "multimodal support is disabled" in json.loads(response.body)["message"]
         sqs.send_message_to_input_queue.assert_not_called()
+        # API Gateway drops the route's own response: the reason reaches the client only as a push.
+        pushed = handler.get_websocket_handler().broadcast.call_args.kwargs
+        assert pushed["message"] == json.loads(response.body) and pushed["message"]["request_id"] == "r1"

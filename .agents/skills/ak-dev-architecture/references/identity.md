@@ -565,10 +565,9 @@ deleted).
   left to the runner on a timeout; never `AKTokenVerifier`, which FastMCP asks on every HTTP request of
   a session), the pipeline WebSocket gateway and the CLI (both for the connection, forgotten
   when it ends). On AWS (iteration 25b, refinement 25): the Lambda REST router retains where a run
-  starts (`_send_to_queue`, `_handle_agent_chat`) from the event's own `Authorization` header, never in
-  `_parse_body` (a poll) and never in the authorizer, whose result is cached per token, and the direct
-  route releases in a `finally` (a request refused before its run keeps nothing); the Lambda and ECS
-  `$connect` handlers retain for the connection (forgetting it again when the connection row cannot be
+  starts (`_send_to_queue`) from the event's own `Authorization` header, never in `_parse_body` (a poll)
+  and never in the authorizer, whose result is cached per token, and releases it when the send fails; the
+  Lambda and ECS `$connect` handlers retain for the connection (forgetting it again when the connection row cannot be
   written), and `AWSWebSocketHandler.on_disconnect` forgets for both. `renew(principal)` keeps a `conn:` credential whose principal has no `exp` another `inbound_ttl`
   through `CredentialStore.touch` (so an expired or forgotten one stays gone, even when a disconnect in
   another process races the frame; never raising), so any process renews it: the pipeline gateway's

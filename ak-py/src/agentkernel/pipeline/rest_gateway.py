@@ -67,10 +67,10 @@ class RESTGateway:
         :param ws_handler: Delivers WebSocket replies in place of the default pod push, for a
             deployment whose sockets live elsewhere (ECS passes the API Gateway handler). When set,
             the pod-push prerequisites (push token, shared connection store) are not required.
-        :raises AKConfigError: If the topology is unusable, or ``request_handler`` is not a
-            ``RequestHandler``.
+        :raises AKConfigError: If the topology is unusable, ``request_handler`` is not a
+            ``RequestHandler``, or ``handlers`` holds one.
         """
-        cls._validate_request_handler(request_handler)
+        cls._validate_request_handler(request_handler, handlers)
         config = AKConfig.get()
         execution = config.execution
         mode = execution.mode
@@ -177,16 +177,24 @@ class RESTGateway:
         ThreadRunner.install_shutdown_signal_handlers(cls._log, on_shutdown_signal=_stop_uvicorn)
 
     @classmethod
-    def _validate_request_handler(cls, request_handler: RequestHandler | None) -> None:
-        """Refuse a chat-route handler that does not enqueue.
+    def _validate_request_handler(cls, request_handler: RequestHandler | None, handlers: list[RESTRequestHandler] | None = None) -> None:
+        """Refuse a chat-route handler that does not enqueue, or one mounted where it would be shadowed.
 
         The route this substitutes for is the pipeline's queue producer. A handler that serves the
         same path without enqueueing would answer every request here while the agent-runner thread
-        idles beside it, and nothing about the response would reveal it.
+        idles beside it, and nothing about the response would reveal it. A ``RequestHandler`` in
+        ``handlers`` serves the chat route behind the pipeline's own, so FastAPI would never reach it.
 
         :param request_handler: The substitute handler, or None to keep the pipeline's own.
-        :raises AKConfigError: If it is not a ``RequestHandler``.
+        :param handlers: The handlers mounted alongside the chat route.
+        :raises AKConfigError: If ``request_handler`` is not a ``RequestHandler``, or ``handlers`` holds one.
         """
+        shadowed = sorted({type(handler).__name__ for handler in handlers or [] if isinstance(handler, RequestHandler)})
+        if shadowed:
+            raise AKConfigError(
+                f"{', '.join(shadowed)} serves the chat route, which the pipeline's own RequestHandler already serves, so "
+                "it would never be reached: pass it as request_handler=... instead of in handlers=[...]"
+            )
         if request_handler is None or isinstance(request_handler, RequestHandler):
             return
         raise AKConfigError(

@@ -1096,6 +1096,22 @@ class TestARequestNoRunTookOverKeepsNoCredential:
         assert response.status_code == 400
         assert credential_manager.store.get(kept.credential_ref) is None
 
+    @pytest.mark.parametrize(
+        "data, files",
+        [
+            ({"prompt": "hello", "session_id": "s1", "user_id": "u-1"}, None),
+            ({"prompt": "hello", "session_id": "s1"}, [("images", ("evil.exe", b"MZ", "application/octet-stream"))]),
+        ],
+    )
+    def test_a_multipart_request_refused_while_its_form_is_read_releases_it(self, monkeypatch, edge, credential_manager, data, files):
+        _configure(monkeypatch, mode="rest_polling")
+        kept = _kept(credential_manager)
+
+        response = _edge_client(principal=kept).post(RequestHandler.CHAT_MULTIPART_PATH, data=data, files=files)
+
+        assert response.status_code == 400
+        assert credential_manager.store.get(kept.credential_ref) is None
+
     def test_a_request_whose_send_fails_releases_it(self, monkeypatch, edge, credential_manager):
         _configure(monkeypatch, mode="rest_polling")
         kept = _kept(credential_manager)

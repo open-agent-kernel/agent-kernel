@@ -211,13 +211,12 @@ async def test_every_surface_agrees_on_the_payload(labelled_reply, monkeypatch):
     from agentkernel.integration.thread.recorder import ThreadRecorder
 
     rest = ResponseBuilder.build_response(200, "s1", result=labelled_reply)[1]["result"]
-    _status, async_body = ResponseBuilder.build_response(200, "s1", result=labelled_reply)
     stream = json.loads(ResponseBuilder.stream_chunk(StreamChunk(event=DataMessage(message_id="m1", content=RAW_CONTENT)), "s1"))
     agui = AGUIMapper.to_agui(DataMessage(message_id="m1", content=RAW_CONTENT, media_type=MEDIA_TYPE))
     [[a2a]] = get_data_parts([await _a2a_part(labelled_reply, monkeypatch)])  # the binding's one-item list
     thread, _label = ThreadRecorder._as_thread_message(labelled_reply)
 
-    assert rest == async_body["result"] == stream["event"]["content"] == agui.value == a2a == thread == EXPECTED_CONTENT
+    assert rest == stream["event"]["content"] == agui.value == a2a == thread == EXPECTED_CONTENT
 
 
 def test_an_unlabelled_reply_still_leaves_as_a_string_everywhere():
@@ -225,12 +224,9 @@ def test_an_unlabelled_reply_still_leaves_as_a_string_everywhere():
     unlabelled = AgentReplyAny(content=RAW_CONTENT)
 
     rest = ResponseBuilder.build_response(200, "s1", result=unlabelled)[1]
-    _status, async_body = ResponseBuilder.build_response(200, "s1", result=unlabelled)
 
     assert rest["result"] == json.dumps(EXPECTED_CONTENT)
-    assert async_body["result"] == json.dumps(EXPECTED_CONTENT)
     assert "media_type" not in rest
-    assert "media_type" not in async_body
 
 
 @pytest.fixture

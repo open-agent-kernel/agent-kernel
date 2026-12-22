@@ -16,9 +16,9 @@ class AttachmentOffloader:
     (``AgentRequestAttachmentRef``), which ``MultimodalPreHook`` resolves in the agent runner. Links (``http://``,
     ``https://``, ``s3://``) and plain-text ``data:`` URIs carry no bytes of their own and travel inline.
 
-    Every edge that enqueues a client's chat body uses it: the REST chat routes (``RequestHandler``), the AWS Lambda
-    REST and WebSocket routers, and the ECS WebSocket chat route. On the ``in_memory`` transport the agent runs in
-    the same process, so nothing is checked or saved.
+    The REST chat routes (``RequestHandler``), the AWS Lambda REST and WebSocket routers and the ECS WebSocket chat
+    route use it; the standalone ``WebSocketGateway``'s ``/ws`` route (``pipeline/ws/handler.py``) still queues files
+    inline. On the ``in_memory`` transport the agent runs in the same process, so nothing is checked or saved.
 
     Two steps, because the REST route refuses before it writes anything (a thread's user message): ``refusal`` reads
     no store, and ``offload`` saves.
@@ -116,8 +116,8 @@ class AttachmentOffloader:
         message = self.refusal(body)
         if message is not None:
             raise ValueError(message)
-        if not self._config.multimodal.enabled:
-            return  # no byte-carrying file is left: links travel as they are
+        if not self._config.multimodal.enabled or self._config.multimodal.storage_type == "session_cache":
+            return  # refusal left no byte-carrying file (session_cache is never shared): links travel as they are
         if body.schedule is not None:
             body.files = None
             body.images = None

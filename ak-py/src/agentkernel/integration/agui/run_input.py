@@ -303,8 +303,8 @@ class AGUIRunEnvelope(BaseModel):
     def reject_if_oversized(self) -> None:
         """Fail at the edge rather than as a transport-specific send error after enqueue.
 
-        Called by the handler that enqueues the envelope, not by ``build``: an envelope that is
-        built and applied in one process rides no transport, so it is charged no budget.
+        Called by the handler that enqueues the envelope, not by ``build``. Every enqueue is charged, the
+        in-process queue included, so a run that works on one machine still fits a broker.
 
         :raises HTTPException: 400 when the three fields together exceed ``BUDGET_BYTES``.
         """

@@ -361,12 +361,15 @@ class AGUIPipelineRequestHandler(AuthorisedRESTRequestHandler):
             self._warn_if_unreadable(agent, run_input)
 
             # Bytes must not ride the queue: brokers cap a message far below api.max_file_size.
-            requests, _ = AttachmentStorageManager.offload(
-                run_input.thread_id,
-                requests,
-                attachments_disabled_error=ATTACHMENTS_DISABLED_ERROR,
-                session_cache_error=SESSION_CACHE_ERROR,
-            )
+            try:
+                requests, _ = AttachmentStorageManager.offload(
+                    run_input.thread_id,
+                    requests,
+                    attachments_disabled_error=ATTACHMENTS_DISABLED_ERROR,
+                    session_cache_error=SESSION_CACHE_ERROR,
+                )
+            except ValueError as e:  # multimodal off, a session_cache store, a file over the store's item limit
+                raise HTTPException(status_code=400, detail=str(e)) from None
 
             request_id = uuid4().hex
             # Offload the sync send so it doesn't block the event loop, as the REST handler does.

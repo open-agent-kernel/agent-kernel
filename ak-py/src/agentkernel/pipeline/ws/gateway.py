@@ -3,7 +3,7 @@
 On multi-pod topologies this is its own container/Deployment: it serves the client-facing
 ``/ws`` route and the cluster-internal push endpoint, and nothing else. It runs no consumer
 loops: chat frames are enqueued directly to the transport, and replies arrive as pushes from
-whichever pod's Response Handler consumed them. The IO handler's API stays plain REST.
+whichever pod's Response Handler consumed them. The REST gateway's API stays plain REST.
 
 This entry point is broker-only: on the ``in_memory`` transport a separate gateway process
 cannot share the in-process queue, so it fails fast and points at the single-process topology

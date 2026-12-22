@@ -125,7 +125,7 @@ order; iterations 5 and 6 are sweeps that close the work. The changelog fragment
     `agent-skills.md`.
   - READMEs: `README.md`, `ak-py/README.md`, `ak-deployment/ak-k8s/README.md`, and the AWS, Azure and
     GCP module READMEs (with `ak-gcp/*/run.md` and the `common` READMEs for `create_redis_cluster`).
-  - Versioned docs (0.9.x): a deprecation note only. Blog: an editor's note on
+  - Versioned docs (0.9.x and 0.10.1): a deprecation note only. Blog: an editor's note on
     `docs/blog/2026-08-17-aws-queue-mode-scalability.md:36` only. `docs/specs/`: untouched.
 - **Dev skills** (`.agents/skills/`):
   - `ak-dev-architecture`: drop the "`RESTAPI.run` delegation rule" and the activation rule (Queue

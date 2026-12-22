@@ -1376,7 +1376,7 @@ schedule:
 |---|---|
 | `local` provider + a broker transport (`sqs`/`kafka`/`nats`/`pubsub`) | The in-process timers are unreachable from the process serving the management routes — a cancellation would report success while the timer kept firing |
 | `local` provider + a shared store | Same split: the timers and the records must live together |
-| `in_memory` store + a broker transport | The records would be split across the runner and IO-handler processes |
+| `in_memory` store + a broker transport | The records would be split across the runner and REST gateway processes |
 | `eventbridge` provider + a non-`sqs` transport | Delivery is baked into the schedule registration as an SQS target |
 
 **Who owns a task:** the `identity` block in `config.yaml` (see Identity); the management routes

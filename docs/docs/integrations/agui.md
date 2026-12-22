@@ -236,7 +236,8 @@ Reading the table:
   constructed, so a tool named per-request has nothing to bind to.
 - **Audio and video content is rejected with a 400.** OAK has no equivalent request type, and mapping
   them onto the generic file type produces misleading model output. Images and documents are accepted,
-  from an inline base64 `data` source or a `url` source.
+  from an inline base64 `data` source or a `url` source, when `multimodal.enabled: true`; without it a
+  request carrying one is refused with a 400 naming the setting.
 - **A structured payload maps onto AG-UI's `CustomEvent`.** `DataMessage`, the one stream event
   that carries an object rather than scalars, becomes a `CustomEvent` whose `name` is the media
   type and whose `value` is the payload. Nothing in OAK emits one: a `PostHook` assembles

@@ -289,8 +289,8 @@ sequence), is in
 To run the same two-process topology on a cluster, the [Helm chart](../deployment/onprem-kubernetes)
 deploys it with in-cluster NATS, NACK-managed streams, and KEDA autoscaling
 ([`examples/k8s/openai-queue-mode`](https://github.com/open-agent-kernel/agent-kernel/tree/develop/examples/k8s/openai-queue-mode)
-walks it end to end on a micro-cluster; its `identity` block's one credential reaches the io handler and
-the gateway as `DEMO_AUTH_TOKEN` from a Kubernetes Secret through the chart's `extraEnv`, and its
+walks it end to end on a micro-cluster; its `identity` block's one credential reaches the REST gateway and
+the WebSocket gateway as `DEMO_AUTH_TOKEN` from a Kubernetes Secret through the chart's `extraEnv`, and its
 `ws_client.py` sends that value as the handshake token).
 
 JetStream is the closest fit of any backend here, because the server provides most of what the
@@ -428,7 +428,7 @@ On AWS, WebSocket delivery leans on API Gateway plus a DynamoDB connections tabl
 ports that model to Kubernetes with a dedicated **WebSocket Gateway** tier: gateway pods own the
 client sockets, a **shared connection store** (on your session backend) is the connections-table
 analogue, and an authenticated pod-to-pod push endpoint is the `PostToConnection` analogue. The
-IO handler's API stays plain REST; it never learns WebSocket handling.
+REST gateway's API stays plain REST; it never learns WebSocket handling.
 
 On a multi-pod deployment the gateway is its own container:
 

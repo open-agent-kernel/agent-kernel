@@ -412,10 +412,10 @@ class TestResponseHandlerDispatch:
 
 
 class TestTheEnvelopeBudget:
-    """The budget belongs to the queue hop, not to the protocol (PR #755 review).
+    """The budget belongs to the enqueue, not to ``build`` (PR #755 review).
 
-    ``build`` is shared with the direct handler, which puts the envelope on nothing, so charging
-    the budget there would start rejecting large-state requests that work today.
+    ``build`` only validates; the handler that enqueues charges the budget on every transport, the
+    in-process queue included, so a run that works on one machine still fits a broker.
     """
 
     class _Input:
@@ -756,6 +756,19 @@ class TestTheAttachmentsAreOffloadedBeforeTheEnqueue:
         assert [type(request) for request in enqueued] == [AgentRequestAttachmentRef]
         assert enqueued[0].attachment_id
         assert "not-really-a-png" not in json.dumps(handler._producer.requests[0].model_dump(mode="json"))
+
+    @pytest.mark.asyncio
+    async def test_an_attachment_with_multimodal_off_is_a_400_naming_the_setting(self, monkeypatch):
+        _use_attachment_store(monkeypatch, "in_memory", enabled=False)
+        image = AgentRequestImage(prompt="what is this?", name="shot.png", image_data="https://example.com/shot.png", mime_type="image/png")
+
+        handler = _edge_handler(monkeypatch, requests=[image])
+        with pytest.raises(HTTPException) as excinfo:
+            await handler._run("planner", _StubRequest())
+
+        assert excinfo.value.status_code == 400
+        assert "multimodal.enabled: true" in excinfo.value.detail
+        assert handler._producer.requests == []
 
 
 class TestAPauseIsTheRunsTerminalOutcome:

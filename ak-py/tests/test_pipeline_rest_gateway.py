@@ -316,6 +316,15 @@ class TestRequestHandlerValidation:
         RESTGateway._validate_request_handler(None)
         RESTGateway._validate_request_handler(MagicMock(spec=RequestHandler))
 
+    def test_a_request_handler_mounted_beside_the_chat_route_is_refused(self):
+        """The pipeline's own RequestHandler registers the chat route first, so one in handlers would never be reached."""
+
+        class ThreadLikeHandler(RequestHandler):
+            pass
+
+        with pytest.raises(AKConfigError, match="ThreadLikeHandler serves the chat route.*request_handler="):
+            RESTGateway._validate_request_handler(None, [MagicMock(spec=RESTRequestHandler), ThreadLikeHandler.__new__(ThreadLikeHandler)])
+
 
 class TestSignalHandlers:
     def test_handlers_installed_and_trigger_graceful_shutdown(self):
