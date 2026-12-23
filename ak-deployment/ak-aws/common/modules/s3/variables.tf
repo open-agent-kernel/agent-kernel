@@ -36,3 +36,9 @@ variable "enable_versioning" {
   description = "Enable S3 bucket versioning. Enabled by default so Lambda S3Zip package updates (same key, new content) produce a new object version and are redeployed. Production always enables versioning regardless of this value. See https://github.com/open-agent-kernel/agent-kernel/issues/548"
   default     = true
 }
+
+variable "tags" {
+  type        = map(string)
+  description = "Resource tags"
+  default     = {}
+}

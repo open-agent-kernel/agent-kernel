@@ -23,6 +23,7 @@ resource "aws_security_group" "redis" {
 resource "aws_elasticache_subnet_group" "redis" {
   name       = "${var.prefix}-redis-subnet"
   subnet_ids = var.subnet_ids
+  tags       = var.tags
 }
 
 resource "aws_elasticache_cluster" "redis" {

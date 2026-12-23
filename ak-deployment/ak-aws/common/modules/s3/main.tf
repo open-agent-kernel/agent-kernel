@@ -6,7 +6,7 @@ resource "aws_s3_bucket" "source-storage" {
   bucket        = local.bucket
   force_destroy = true
 
-  tags = merge({
+  tags = merge(var.tags, {
     Name              = local.bucket
     Region            = var.region
     isS3BackupEnabled = var.is_production ? "true" : "false"

@@ -395,6 +395,18 @@ security group you already created. Provide `rest_service.alb_security_group_id`
 `alb_security_group_id` output from a prior apply, or a pre-created SG) if you need its ID ahead of
 time.
 
+### Tags
+
+- `tags` (`map(string)`, default `{}`) is applied to every AWS resource the module creates that AWS can tag: the VPC and its
+  subnets, gateways and route tables, the security groups, the ECS cluster, services and task definitions, the load
+  balancers, the API Gateway, the queues, the DynamoDB tables, Redis and Valkey, the ECR repositories and the autoscaling
+  target.
+- A resource's own `Name` and `Type` tags win over a key of the same name in `tags`. The SQS queues keep their older
+  order, where a `Name` in `tags` wins.
+- Provider `default_tags` also works: the provider merges it with `tags`, and the resource's own tags win.
+- AWS allows at most 50 tags on a resource, and the module adds up to four of its own (an SQS queue adds four), so keep
+  `tags` to 46 keys or fewer.
+
 ### Scheduling (EventBridge Scheduler)
 
 | Variable | Description | Type | Default | Required |

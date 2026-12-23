@@ -7,6 +7,7 @@ module "authorizer_source_storage" {
   is_production        = var.is_production
   product_display_name = "Authorizer Lambda Storage"
   s3_kms_key_id        = ""
+  tags                 = var.tags
 }
 
 module "authorizer_source_package" {
@@ -26,4 +27,5 @@ module "authorizer_docker_image" {
   version       = "0.10.2"
   prefix        = "${var.prefix}-${var.authorizer_info.function_name}"
   source_path   = var.authorizer_info.package_path
+  tags        = var.tags
 }
