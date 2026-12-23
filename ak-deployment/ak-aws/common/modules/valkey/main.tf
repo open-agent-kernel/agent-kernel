@@ -23,6 +23,7 @@ resource "aws_security_group" "valkey" {
 resource "aws_elasticache_subnet_group" "valkey" {
   name       = "${var.prefix}-valkey-subnet"
   subnet_ids = var.subnet_ids
+  tags       = var.tags
 }
 
 # ElastiCache exposes the Valkey engine through the replication group resource

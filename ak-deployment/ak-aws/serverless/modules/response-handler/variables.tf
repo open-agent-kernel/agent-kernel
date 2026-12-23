@@ -175,3 +175,9 @@ variable "ssm_enabled" {
   default     = false
 }
 
+
+variable "tags" {
+  type        = map(string)
+  description = "Resource tags"
+  default     = {}
+}

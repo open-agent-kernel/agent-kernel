@@ -115,6 +115,7 @@ resource "aws_iam_policy" "route_handler_websocket_api_policy" {
       }
     ]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "route_handler_websocket_api_attachment" {

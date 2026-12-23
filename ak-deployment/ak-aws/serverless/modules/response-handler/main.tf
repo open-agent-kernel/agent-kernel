@@ -76,6 +76,7 @@ resource "aws_iam_role" "response_handler_lambda_role" {
       }
     ]
   })
+  tags = var.tags
 }
 
 # Basic Lambda execution policy
@@ -109,6 +110,7 @@ resource "aws_iam_policy" "response_handler_sqs_policy" {
       }
     ]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "response_handler_sqs_attachment" {
@@ -139,6 +141,7 @@ resource "aws_iam_policy" "response_handler_dynamodb_policy" {
       }
     ]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "response_handler_dynamodb_attachment" {
@@ -173,6 +176,7 @@ resource "aws_iam_policy" "response_handler_websocket_connections_dynamodb_polic
       }
     ]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "response_handler_websocket_connections_dynamodb_attachment" {
@@ -198,6 +202,7 @@ resource "aws_iam_policy" "response_handler_websocket_api_policy" {
       }
     ]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "response_handler_websocket_api_attachment" {
@@ -223,6 +228,7 @@ resource "aws_iam_policy" "response_handler_ssm_secret_policy" {
       }
     ]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "response_handler_ssm_secret_attachment" {
@@ -292,6 +298,7 @@ module "response_handler_lambda" {
 
   kms_key_arn                = local.lambda_kms_key_arn
   cloudwatch_logs_kms_key_id = local.cloudwatch_kms_key_arn
+  tags                       = var.tags
 }
 
 # SQS Event Source Mapping for Output Queue
@@ -305,5 +312,6 @@ resource "aws_lambda_event_source_mapping" "response_handler_output_queue" {
   
   # Configuring partial batch failure handling
   function_response_types = ["ReportBatchItemFailures"]
+  tags                    = var.tags
 }
 

@@ -52,6 +52,7 @@ resource "aws_iam_policy" "ssm_secret_policy" {
       }
     ]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "ssm_secret_attachment" {

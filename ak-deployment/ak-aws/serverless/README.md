@@ -496,12 +496,24 @@ downstream calls](https://openagentkernel.ai/docs/next/advanced/identity-and-acc
 | `response_handler` | Response handler configuration object (see table below) | `object` | `{}` | no |
 | `agent_runner` | Agent runner configuration object (see table below) | `object` | `{}` | no |
 | `queue_config` | SQS queues configuration object (see table below) | `object` | `{}` | no |
-| `tags` | Additional tags for resources | `map(string)` | `{}` | no |
+| `tags` | Tags for every AWS resource the module creates that AWS can tag (see [Tags](#tags)) | `map(string)` | `{}` | no |
 | `vpc_cidr` | CIDR block for the VPC | `string` | `"10.0.0.0/16"` | no |
 | `public_subnet_cidrs` | CIDR blocks for the public subnets | `list(string)` | `["10.0.1.0/24", "10.0.2.0/24"]` | no |
 | `vpc_id` | VPC ID. If not provided, a new one will be created | `string` | `null` | no |
 | `private_subnet_ids` | When using an existing VPC to deploy, private subnet IDs need to be provided | `list(string)` | `null` | no |
 | `private_subnet_cidrs` | CIDR blocks for the private subnets | `list(string)` | `["10.0.3.0/24", "10.0.4.0/24"]` | no |
+
+### Tags
+
+- `tags` is applied to every AWS resource the module creates that AWS can tag: the VPC and its subnets, gateways and route
+  tables, the security groups, the Lambda functions with their IAM roles, policies and log groups, the queues, the DynamoDB
+  tables, Redis and Valkey, the ECR repositories, the source bucket and the API Gateway stage.
+- A resource's own `Name` and `Type` tags win over a key of the same name in `tags`. The SQS queues and the source bucket
+  keep their older order, where a `Name` in `tags` wins.
+- Provider `default_tags` also works: the provider merges it with `tags`, and the resource's own tags win.
+- AWS allows at most 50 tags on a resource, and the module adds up to five of its own (the source bucket adds five, an SQS
+  queue four), so keep `tags` to 45 keys or fewer.
+- Lambda zip packages uploaded to S3 are not tagged: an S3 object takes at most 10 tags, and S3 cost is reported by bucket.
 
 ### Authorizer Object Structure
 
