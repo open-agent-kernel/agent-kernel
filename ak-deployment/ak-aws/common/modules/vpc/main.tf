@@ -8,9 +8,9 @@ resource "aws_vpc" "main" {
   enable_dns_support   = true
   enable_dns_hostnames = true
 
-  tags = {
+  tags = merge(var.tags, {
     Name = "${var.prefix}-vpc"
-  }
+  })
 }
 
 resource "aws_subnet" "public" {
@@ -20,9 +20,9 @@ resource "aws_subnet" "public" {
   availability_zone       = data.aws_availability_zones.available.names[count.index]
   map_public_ip_on_launch = true
 
-  tags = {
+  tags = merge(var.tags, {
     Name = "${var.prefix}-public-subnet-${count.index + 1}"
-  }
+  })
 }
 
 resource "aws_subnet" "private" {
@@ -31,34 +31,34 @@ resource "aws_subnet" "private" {
   cidr_block        = var.private_subnet_cidrs[count.index]
   availability_zone = data.aws_availability_zones.available.names[count.index]
 
-  tags = {
+  tags = merge(var.tags, {
     Name = "${var.prefix}-private-subnet-${count.index + 1}"
-  }
+  })
 }
 
 resource "aws_internet_gateway" "igw" {
   vpc_id = aws_vpc.main.id
 
-  tags = {
+  tags = merge(var.tags, {
     Name = "${var.prefix}-igw"
-  }
+  })
 }
 
 resource "aws_eip" "nat" {
   domain = "vpc"
 
-  tags = {
+  tags = merge(var.tags, {
     Name = "${var.prefix}-nat-eip"
-  }
+  })
 }
 
 resource "aws_nat_gateway" "nat" {
   allocation_id = aws_eip.nat.id
   subnet_id     = aws_subnet.public[0].id
 
-  tags = {
+  tags = merge(var.tags, {
     Name = "${var.prefix}-nat"
-  }
+  })
   depends_on = [aws_internet_gateway.igw]
 }
 
@@ -70,9 +70,9 @@ resource "aws_route_table" "public" {
     gateway_id = aws_internet_gateway.igw.id
   }
 
-  tags = {
+  tags = merge(var.tags, {
     Name = "${var.prefix}-public-route-table"
-  }
+  })
 }
 
 resource "aws_route_table" "private" {
@@ -83,9 +83,9 @@ resource "aws_route_table" "private" {
     nat_gateway_id = aws_nat_gateway.nat.id
   }
 
-  tags = {
+  tags = merge(var.tags, {
     Name = "${var.prefix}-private-route-table"
-  }
+  })
 }
 
 resource "aws_route_table_association" "public" {

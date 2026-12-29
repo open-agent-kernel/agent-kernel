@@ -588,6 +588,7 @@ resource "aws_appautoscaling_target" "agent_runner" {
   scalable_dimension = "ecs:service:DesiredCount"
   service_namespace  = "ecs"
 
+  tags       = var.tags
   depends_on = [aws_ecs_service.agent_runner]
 }
 

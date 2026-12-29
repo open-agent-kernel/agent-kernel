@@ -25,3 +25,9 @@ variable "source_path" {
   type        = string
   description = "Source path"
 }
+
+variable "tags" {
+  type        = map(string)
+  description = "Resource tags"
+  default     = {}
+}

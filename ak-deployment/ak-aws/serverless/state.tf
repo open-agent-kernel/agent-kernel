@@ -106,7 +106,7 @@ resource "aws_security_group" "request_handler" {
     cidr_blocks = ["0.0.0.0/0"]
   }
 
-  tags = { Name = "${var.prefix}-request-handler-sg" }
+  tags = merge(var.tags, { Name = "${var.prefix}-request-handler-sg" })
 }
 
 resource "aws_security_group" "agent_runner" {
@@ -122,7 +122,7 @@ resource "aws_security_group" "agent_runner" {
     cidr_blocks = ["0.0.0.0/0"]
   }
 
-  tags = { Name = "${var.prefix}-agent-runner-sg" }
+  tags = merge(var.tags, { Name = "${var.prefix}-agent-runner-sg" })
 }
 
 resource "aws_security_group" "response_handler" {
@@ -138,7 +138,7 @@ resource "aws_security_group" "response_handler" {
     cidr_blocks = ["0.0.0.0/0"]
   }
 
-  tags = { Name = "${var.prefix}-response-handler-sg" }
+  tags = merge(var.tags, { Name = "${var.prefix}-response-handler-sg" })
 }
 
 # Single shared S3 bucket for all lambda source packages
@@ -151,6 +151,7 @@ module "lambda_source_storage" {
   is_production        = var.is_production
   product_display_name = var.product_display_name
   s3_kms_key_id        = ""
+  tags                 = var.tags
 }
 
 module "request_handler_source_package" {
@@ -288,6 +289,7 @@ module "docker_image" {
   version     = "0.10.2"
   prefix      = "${var.prefix}-${var.request_handler.function_name}"
   source_path = var.request_handler.package_path
+  tags        = var.tags
 }
 
 module "agent_runner_docker_image" {
@@ -296,6 +298,7 @@ module "agent_runner_docker_image" {
   version     = "0.10.2"
   prefix      = "${var.prefix}-${var.agent_runner.function_name}"
   source_path = var.agent_runner.package_path
+  tags        = var.tags
 }
 
 module "response_handler_docker_image" {
@@ -304,6 +307,7 @@ module "response_handler_docker_image" {
   version     = "0.10.2"
   prefix      = "${var.prefix}-${var.response_handler.function_name}"
   source_path = var.response_handler.package_path
+  tags        = var.tags
 }
 
 module "redis" {
@@ -314,6 +318,7 @@ module "redis" {
   vpc_cidr   = local.vpc_cidr
   vpc_id     = local.vpc_id
   subnet_ids = local.subnet_ids
+  tags       = var.tags
 }
 
 module "valkey" {
@@ -324,6 +329,7 @@ module "valkey" {
   vpc_cidr   = local.vpc_cidr
   vpc_id     = local.vpc_id
   subnet_ids = local.subnet_ids
+  tags       = var.tags
 }
 
 module "dynamodb_memory" {
@@ -340,6 +346,7 @@ module "dynamodb_memory" {
   prefix             = var.prefix
   table_name         = "session_store"
   ttl_attribute_name = "expiry_time"
+  tags               = var.tags
 }
 
 module "dynamodb_multimodal_memory" {
@@ -356,6 +363,7 @@ module "dynamodb_multimodal_memory" {
   ttl_attribute_name = "expiry_time"
   prefix             = var.prefix
   table_name         = "mm-attachments"
+  tags               = var.tags
 }
 
 module "dynamodb_thread" {
@@ -372,6 +380,7 @@ module "dynamodb_thread" {
   ttl_attribute_name = "expiry_time"
   prefix             = var.prefix
   table_name         = "thread_store"
+  tags               = var.tags
 }
 
 module "dynamodb_schedule" {
@@ -388,6 +397,7 @@ module "dynamodb_schedule" {
   ttl_attribute_name = "expiry_time"
   prefix             = var.prefix
   table_name         = "schedule_store"
+  tags               = var.tags
 }
 
 # EventBridge Scheduler resources for the scheduling capability.
@@ -504,6 +514,7 @@ module "websocket_connections" {
   table_name         = "websocket-connections"
   ttl_enabled        = true
   ttl_attribute_name = "expiry_time"
+  tags               = var.tags
 }
 
 module "dynamodb_response_store" {
@@ -527,6 +538,7 @@ module "dynamodb_response_store" {
   prefix             = "${var.prefix}-response-store"
   table_name         = "ak-responses"
   ttl_attribute_name = "expiry_time"
+  tags               = var.tags
 }
 
 module "ws_connection_handler" {
@@ -550,6 +562,7 @@ module "ws_connection_handler" {
     )
   })
   websocket_connection_table_arn = local.websocket_connection_table_arn
+  tags                           = var.tags
 }
 
 module "request_handler" {
@@ -638,6 +651,7 @@ module "request_handler" {
     local.websocket_api_enabled ? { AK_WEBSOCKET_API__CHAT_ROUTE = var.ws_chat_route } : {}
   )
 
+  tags       = var.tags
   depends_on = [module.request_handler_source_package]
 }
 
@@ -708,6 +722,7 @@ module "agent_runner" {
   lambda_kms_key_arn     = local.lambda_kms_key_arn
   cloudwatch_kms_key_arn = local.cloudwatch_kms_key_arn
 
+  tags       = var.tags
   depends_on = [module.queues]
 }
 
@@ -767,5 +782,6 @@ module "response_handler" {
   account_id                  = data.aws_caller_identity.current.account_id
   ssm_enabled                 = var.ssm_enabled # delivers integration replies, so it resolves the platform credentials
 
+  tags       = var.tags
   depends_on = [module.websocket_api_gateway, module.queues, module.dynamodb_response_store]
 }

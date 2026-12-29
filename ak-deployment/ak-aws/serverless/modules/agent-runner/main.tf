@@ -39,6 +39,7 @@ resource "aws_iam_policy" "agent_runner_dynamodb_memory_policy" {
       }
     ]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "agent_runner_dynamodb_memory_attachment" {
@@ -72,6 +73,7 @@ resource "aws_iam_policy" "agent_runner_dynamodb_multimodal_policy" {
       }
     ]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "agent_runner_dynamodb_multimodal_attachment" {
@@ -103,6 +105,7 @@ resource "aws_iam_policy" "agent_runner_dynamodb_thread_policy" {
       }
     ]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "agent_runner_dynamodb_thread_attachment" {
@@ -158,6 +161,7 @@ resource "aws_iam_role" "agent_runner_lambda_role" {
       }
     ]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "agent_runner_basic_execution" {
@@ -196,6 +200,7 @@ resource "aws_iam_policy" "agent_runner_sqs_policy" {
       }
     ]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "agent_runner_sqs_attachment" {
@@ -231,6 +236,7 @@ resource "aws_iam_policy" "agent_runner_scheduler_policy" {
       }
     ]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "agent_runner_scheduler_attachment" {
@@ -255,6 +261,7 @@ resource "aws_iam_policy" "ssm_secret_policy" {
       }
     ]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "ssm_secret_attachment" {
@@ -284,6 +291,7 @@ resource "aws_iam_policy" "agent_runner_schedule_store_policy" {
       Resource = var.dynamodb_schedule_table_arn
     }]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "agent_runner_schedule_store_attachment" {
@@ -367,6 +375,7 @@ module "agent_runner_lambda" {
 
   kms_key_arn                = var.lambda_kms_key_arn
   cloudwatch_logs_kms_key_id = var.cloudwatch_kms_key_arn
+  tags                       = var.tags
 }
 
 resource "aws_lambda_event_source_mapping" "agent_runner_input_queue" {
@@ -375,4 +384,5 @@ resource "aws_lambda_event_source_mapping" "agent_runner_input_queue" {
   batch_size                         = local.queue_batch_size
   maximum_batching_window_in_seconds = local.queue_batching_window
   function_response_types            = ["ReportBatchItemFailures"]
+  tags                               = var.tags
 }

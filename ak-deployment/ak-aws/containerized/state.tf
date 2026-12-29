@@ -117,6 +117,7 @@ module "redis" {
   vpc_cidr   = local.vpc_cidr
   vpc_id     = local.vpc_id
   subnet_ids = local.subnet_ids
+  tags       = var.tags
 }
 
 module "valkey" {
@@ -127,6 +128,7 @@ module "valkey" {
   vpc_cidr   = local.vpc_cidr
   vpc_id     = local.vpc_id
   subnet_ids = local.subnet_ids
+  tags       = var.tags
 }
 
 module "docker_image" {
@@ -135,6 +137,7 @@ module "docker_image" {
   version     = "0.10.2"
   prefix      = var.prefix
   source_path = var.rest_service.package_path
+  tags        = var.tags
 }
 
 # Agent Runner Docker Image (optional - only if package_path is provided)
@@ -144,6 +147,7 @@ module "agent_runner_docker_image" {
   version     = "0.10.2"
   prefix      = "${var.prefix}-runner"
   source_path = var.agent_runner.package_path
+  tags        = var.tags
 }
 
 module "dynamodb_memory" {
@@ -160,6 +164,7 @@ module "dynamodb_memory" {
   prefix             = var.prefix
   table_name         = "session_store"
   ttl_attribute_name = "expiry_time"
+  tags               = var.tags
 }
 
 module "dynamodb_thread" {
@@ -176,4 +181,5 @@ module "dynamodb_thread" {
   prefix             = var.prefix
   table_name         = "thread_store"
   ttl_attribute_name = "expiry_time"
+  tags               = var.tags
 }

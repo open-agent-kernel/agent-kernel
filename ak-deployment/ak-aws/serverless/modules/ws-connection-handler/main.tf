@@ -26,6 +26,7 @@ resource "aws_iam_role" "ws_connection_handler_lambda_role" {
       }
     ]
   })
+  tags = var.tags
 }
 
 # Basic Lambda execution policy
@@ -65,6 +66,7 @@ resource "aws_iam_policy" "ws_connection_handler_dynamodb_policy" {
       }
     ]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "ws_connection_handler_dynamodb_attachment" {

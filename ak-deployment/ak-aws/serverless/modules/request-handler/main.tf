@@ -12,6 +12,7 @@ resource "aws_iam_role" "lambda_role" {
       }
     ]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "lambda_role_attachment" {
@@ -50,6 +51,7 @@ resource "aws_iam_policy" "lambda_dynamodb_describe_policy" {
       }
     ]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "lambda_dynamodb_describe_attachment" {
@@ -82,6 +84,7 @@ resource "aws_iam_policy" "lambda_dynamodb_multimodal_describe_policy" {
       }
     ]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "lambda_dynamodb_multimodal_describe_attachment" {
@@ -112,6 +115,7 @@ resource "aws_iam_policy" "lambda_dynamodb_thread_policy" {
       }
     ]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "lambda_dynamodb_thread_attachment" {
@@ -146,6 +150,7 @@ resource "aws_iam_policy" "lambda_response_store_dynamodb_policy" {
       }
     ]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "lambda_response_store_dynamodb_attachment" {
@@ -180,6 +185,7 @@ resource "aws_iam_policy" "lambda_websocket_connections_dynamodb_policy" {
       }
     ]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "lambda_websocket_connections_dynamodb_attachment" {
@@ -206,6 +212,7 @@ resource "aws_iam_policy" "lambda_sqs_policy" {
       }
     ]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "lambda_sqs_attachment" {
@@ -242,6 +249,7 @@ resource "aws_iam_policy" "lambda_scheduler_policy" {
       }
     ]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "lambda_scheduler_attachment" {
@@ -266,6 +274,7 @@ resource "aws_iam_policy" "ssm_secret_policy" {
       }
     ]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "ssm_secret_attachment" {
@@ -295,6 +304,7 @@ resource "aws_iam_policy" "lambda_schedule_store_policy" {
       Resource = var.dynamodb_schedule_table_arn
     }]
   })
+  tags = var.tags
 }
 
 resource "aws_iam_role_policy_attachment" "lambda_schedule_store_attachment" {
@@ -430,4 +440,5 @@ module "lambda_deployment" {
 
   kms_key_arn                = var.lambda_kms_key_arn != null ? var.lambda_kms_key_arn : null
   cloudwatch_logs_kms_key_id = var.cloudwatch_kms_key_arn != null ? var.cloudwatch_kms_key_arn : null
+  tags                       = var.tags
 }

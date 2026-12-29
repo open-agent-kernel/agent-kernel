@@ -224,6 +224,7 @@ resource "aws_cloudwatch_log_group" "api_gateway" {
   name              = "/aws/api-gateway/${var.prefix}-rest-api"
   retention_in_days = 90
   kms_key_id        = var.cloudwatch_kms_key_arn
+  tags              = var.tags
 }
 
 # API Gateway Stage
@@ -256,6 +257,7 @@ resource "aws_api_gateway_stage" "stage" {
       })
     }
   }
+  tags = var.tags
 }
 
 # Gateway Response for Unauthorized
