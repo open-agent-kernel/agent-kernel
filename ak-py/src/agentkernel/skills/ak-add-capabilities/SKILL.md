@@ -1769,7 +1769,7 @@ Tell the user what changes once the block exists:
 - The tool policy is published for each run (`ToolContext.get().access_level`) and narrows the tools
   and skills the listings show. A call to a denied tool is not run on any supported framework or
   realtime call, and is answered with the reason, except on an OpenAI Agents SDK realtime call, which answers `Tool <name> not found`;
-  on the OpenAI Agents SDK, Pydantic AI, the Claude Agent SDK and Microsoft Agent Framework the tool is also hidden from the model. Tools the model provider runs (hosted and built-in tools)
+  on the OpenAI Agents SDK, Pydantic AI, the Claude Agent SDK and Microsoft Agent Framework the tool is also hidden from the model (a Pydantic AI realtime call refuses it without hiding it). Tools the model provider runs (hosted and built-in tools)
   are not gated and are logged at startup.
 - Under the block a LangGraph agent must bind its tools with `LangGraphToolBuilder.bind`, a
   smolagents code agent must use the local executor, and an OpenAI Agents SDK agent must bind tools

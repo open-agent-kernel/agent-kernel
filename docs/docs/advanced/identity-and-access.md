@@ -814,7 +814,9 @@ agent is built with:
 | LangGraph | Is still shown to the model; the call is answered with the reason and the tool is not run. Only tools bound with `LangGraphToolBuilder` can be gated: a bound tool is checked however it is called, while a node that calls an unbound tool or a plain function itself is outside the gate and the startup check. |
 | smolagents | Is still shown to the model; the call is answered with the reason and the tool is not run. |
 
-On a realtime call the OpenAI and Google ADK gates act as on a turn, with two differences. OpenAI's
+On a realtime call the OpenAI, Google ADK and Pydantic AI gates act as on a turn, with these differences. A
+Pydantic AI realtime session does not hide a denied tool from the model, unlike a Pydantic AI turn: the model is
+told the tools once, when the call opens, so the call is refused when it is made and answered with the reason. OpenAI's
 realtime session answers a denied tool `Tool <name> not found` rather than with the reason. And a call
 can have several participants (a LiveKit room), all speaking into one conversation, so the policy is
 the room's: a tool is offered only when every participant who has spoken may use it, at the lowest

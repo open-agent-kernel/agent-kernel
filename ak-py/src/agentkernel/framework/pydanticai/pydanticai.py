@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import copy
 import json
@@ -11,7 +12,25 @@ from uuid import uuid4
 from pydantic_ai import Agent as PydanticAgent
 from pydantic_ai import BinaryContent, DeferredToolRequests, DeferredToolResults, DocumentUrl, FunctionToolset, ImageUrl, Tool
 from pydantic_ai.capabilities import AbstractCapability
-from pydantic_ai.messages import ModelMessagesTypeAdapter, UserContent
+from pydantic_ai.messages import (
+    ModelMessagesTypeAdapter,
+    PartDeltaEvent,
+    PartEndEvent,
+    PartStartEvent,
+    SpeechPart,
+    SpeechPartDelta,
+    TextPart,
+    TextPartDelta,
+    UserContent,
+)
+from pydantic_ai.realtime import (
+    RealtimeInputSpeechStartEvent,
+    RealtimeModel,
+    RealtimeResponseInterruptedEvent,
+    RealtimeSession,
+    RealtimeSessionErrorEvent,
+    RealtimeTurnCompleteEvent,
+)
 from pydantic_ai.tools import ToolApproved, ToolDefinition, ToolDenied
 from pydantic_ai.toolsets import CombinedToolset, PrefixedToolset, RenamedToolset, WrapperToolset
 from pydantic_core import to_jsonable_python
@@ -50,6 +69,7 @@ from ...core.model import (
 )
 from ...core.paused_run import PausedRun, PausedRunState
 from ...core.util.error_util import user_facing_error_message
+from ...realtime.base import RealtimeRunner as BaseRealtimeRunner
 from ...trace import Trace
 
 FRAMEWORK = "pydanticai"
@@ -848,6 +868,196 @@ class PydanticAIRunner(BaseRunner):
             return ""
 
 
+class AKRealtimeToolGateCapability(AKToolGateCapability):
+    """
+    The tool gate of one Pydantic AI realtime call (#998).
+
+    It refuses a call when the tool is about to run and hides nothing. The provider is told the tools once, when the
+    call opens, while who may use them changes as people speak. The SDK prepares the tools again on every turn, and a
+    call to one hidden there is an unknown tool to it: that uses up the tool's retries, and running out ends the call.
+    """
+
+    async def prepare_tools(self, ctx: Any, tool_defs: list[ToolDefinition]) -> list[ToolDefinition]:
+        return tool_defs
+
+
+class PydanticAIRealtimeRunner(BaseRealtimeRunner):
+    """
+    PydanticAIRealtimeRunner runs a live conversation on Pydantic AI's own ``agent.realtime(model).session()``.
+
+    The SDK owns the conversation and runs the tools; one agent speaks for the whole call, since a realtime session has
+    no handoffs. The run option ``model`` names the live model and is required: the agent's own model is a text model.
+    Agent Kernel hooks run on the call in the realtime pool, not in this adapter (see docs/specs/927-realtime-hooks).
+    """
+
+    SESSION_OPTIONS: ClassVar[frozenset[str]] = frozenset(
+        {"model", "model_settings", "instructions", "toolsets", "capabilities", "usage_limits", "metadata"}
+    )
+
+    def __init__(self):
+        super().__init__(FRAMEWORK)
+        self._log = logging.getLogger("ak.pydanticai.realtime")
+        self._session: RealtimeSession | None = None
+        self._listen_task: asyncio.Task | None = None
+        self._response_in_flight = False
+        # The message id of each part of the current turn, by the part's index: the SDK names parts by index only.
+        self._message_ids: dict[int, str] = {}
+
+    async def connect(self, session: Session, agent: BaseAgent, callback: Callable) -> None:
+        self._callback = callback
+        self._speaker = agent.name
+        self._roster = self.team(agent)
+        options = await self._options(agent, session)
+        self._check_tools(agent, options)
+        # Always, unlike a text run: the pool publishes the call's tool filter only after this returns, so whether the
+        # call is gated cannot be known here. The gate reads the filter on every call and lets an ungated one through.
+        options["capabilities"] = [AKRealtimeToolGateCapability(session), *(options.get("capabilities") or [])]
+        native = agent.agent.realtime(options.pop("model"), **options)
+
+        # One task opens, reads and closes the session: what it holds (an MCP toolset, say) may have to be closed by the
+        # task that opened it, and the pool connects and disconnects from different ones.
+        opened = asyncio.get_running_loop().create_future()
+        self._listen_task = asyncio.create_task(self._listen(native, opened))
+        try:
+            await asyncio.shield(opened)
+        except (Exception, asyncio.CancelledError):
+            await self.disconnect()
+            raise
+
+    async def _options(self, agent: BaseAgent, session: Session) -> dict[str, Any]:
+        """
+        Resolves the agent's run options for ``agent.realtime(...)``.
+        :raises ValueError: Naming every key a realtime session cannot take, or when no realtime model is set.
+        """
+        options = dict(await agent.resolve_run_options(session, []))
+        rejected = sorted(key for key in options if key not in self.SESSION_OPTIONS)
+        if rejected:
+            details = "; ".join(f"'{key}': not a setting OAK passes to Pydantic AI's realtime session" for key in rejected)
+            accepted = ", ".join(sorted(self.SESSION_OPTIONS))
+            raise ValueError(
+                f"Run option(s) cannot apply to a realtime session of agent '{agent.name}': {details}. A realtime session takes: {accepted}"
+            )
+        if not isinstance(options.get("model"), (str, RealtimeModel)):
+            raise ValueError(
+                f"Agent '{agent.name}' has no realtime model: set one with "
+                'run_options(agent, model="openai:gpt-realtime") or a pydantic_ai RealtimeModel'
+            )
+        return options
+
+    def _check_tools(self, agent: BaseAgent, options: Mapping[str, Any]) -> None:
+        """
+        Rejects tools that need approval before anything opens: a realtime session has no decision route.
+        :raises ValueError: Naming the agent and the tool.
+        """
+        tools = agent._function_tools()
+        for toolset in options.get("toolsets") or []:
+            tools.update(agent._served_tools(toolset))
+        for name, tool in tools.items():
+            if tool.requires_approval:
+                raise ValueError(
+                    f"Tool '{name}' of agent '{agent.name}' needs approval, which a realtime session cannot get: "
+                    "a realtime session has no route for a human's decision"
+                )
+
+    async def _listen(self, native: Any, opened: asyncio.Future) -> None:
+        """
+        Opens the native session, reports its events to the pool in order, and closes it.
+        :param native: The agent bound to its realtime model.
+        :param opened: Resolved when the session is open, or given the error that kept it from opening.
+        """
+        try:
+            async with native.session() as session:
+                self._session = session
+                self.input_sample_rate = session.audio_input_sample_rate
+                self.output_sample_rate = session.audio_output_sample_rate
+                if not opened.done():
+                    opened.set_result(None)
+                # No await between here and the loop: its first step starts the SDK's receive task, which must inherit
+                # this task's context (the ToolContext the tools read) and not that of whoever sends first.
+                async for event in session:
+                    await self._handle_event(event)
+                    if self._closing:  # disconnect() was called from inside that callback
+                        return
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            if not opened.done():
+                opened.set_exception(e)
+                return
+            await self._report_listen_failed(f"Pydantic AI realtime session error: {e}")
+            return
+        finally:
+            self._session = None
+        # A clean end of the event stream means the native session closed, not that a turn finished.
+        await self._report_listen_ended("Pydantic AI realtime session ended")
+
+    async def _handle_event(self, event: Any) -> None:
+        """Maps one SDK session event onto the pool's events."""
+        if isinstance(event, PartStartEvent):
+            part = event.part
+            if isinstance(part, TextPart) or (isinstance(part, SpeechPart) and part.speaker == "assistant"):
+                self._response_in_flight = True
+                self._message_ids[event.index] = uuid4().hex
+                if isinstance(part, TextPart):
+                    await self._report_output(event.index, None, part.content)
+                else:
+                    await self._report_output(event.index, part.audio.data if part.audio else None, part.transcript)
+        elif isinstance(event, PartDeltaEvent):
+            delta = event.delta
+            if isinstance(delta, SpeechPartDelta) and delta.speaker != "user":
+                await self._report_output(event.index, delta.audio_chunk, delta.transcript_delta)
+            elif isinstance(delta, TextPartDelta):
+                await self._report_output(event.index, None, delta.content_delta)
+        elif isinstance(event, PartEndEvent):
+            if isinstance(event.part, SpeechPart) and event.part.speaker == "user":
+                text = (event.part.transcript or "").strip()
+                if text:
+                    await self._callback(BaseRealtimeRunner.Event.INPUT_TRANSCRIPT, {"text": text, "message_id": uuid4().hex})
+        elif isinstance(event, (RealtimeInputSpeechStartEvent, RealtimeResponseInterruptedEvent)):
+            await self._interrupted()
+        elif isinstance(event, RealtimeTurnCompleteEvent):
+            self._response_in_flight = False
+            self._message_ids.clear()
+            await self._callback(BaseRealtimeRunner.Event.DONE, {"status": "completed"})
+        elif isinstance(event, RealtimeSessionErrorEvent):
+            # An error the session survives; one it cannot survive raises in _listen instead.
+            self._log.warning(f"Pydantic AI realtime error: {event.message}")
+
+    async def _report_output(self, index: int, audio: bytes | None, text: str | None) -> None:
+        """
+        Reports what one part of the model's reply added.
+        :param index: The part's index in the current turn.
+        :param audio: The PCM16 audio added, if any.
+        :param text: The transcript or text added, if any.
+        """
+        message_id = self._message_ids.setdefault(index, uuid4().hex)
+        if audio:
+            await self._callback(BaseRealtimeRunner.Event.AUDIO_DELTA, {"delta": base64.b64encode(audio).decode("utf-8"), "message_id": message_id})
+        if text:
+            await self._callback(BaseRealtimeRunner.Event.TRANSCRIPT_DELTA, {"delta": text, "message_id": message_id})
+
+    async def _interrupted(self) -> None:
+        """Reports ``interrupt`` while a response is in flight, else ``speech_started``."""
+        if self._response_in_flight:
+            self._response_in_flight = False
+            await self._callback(BaseRealtimeRunner.Event.INTERRUPT, {})
+        else:
+            await self._callback(BaseRealtimeRunner.Event.SPEECH_STARTED, {})
+
+    async def append_audio(self, base64_audio: str) -> None:
+        if self._session is not None:
+            await self._session.send_audio(base64.b64decode(base64_audio))
+
+    async def send_text(self, text: str) -> None:
+        if self._session is not None:
+            await self._session.send(text)
+
+    async def disconnect(self) -> None:
+        self._closing = True
+        task, self._listen_task = self._listen_task, None
+        await self._cancel_and_wait(task)
+
+
 class PydanticAIAgent(BaseAgent):
     """
     PydanticAIAgent class provides an agent wrapping for Pydantic AI-based agents.
@@ -860,14 +1070,15 @@ class PydanticAIAgent(BaseAgent):
         "deferred_tool_results": "built from the human's decisions by the runner when a paused run is resumed",
     }
 
-    def __init__(self, name: str, runner: PydanticAIRunner, agent: PydanticAgent):
+    def __init__(self, name: str, runner: PydanticAIRunner, agent: PydanticAgent, realtime_runner_cls: type[BaseRealtimeRunner] | None = None):
         """
         Initializes a PydanticAIAgent instance.
         :param name: Name of the agent.
         :param runner: Runner associated with the agent.
         :param agent: The Pydantic AI agent instance.
+        :param realtime_runner_cls: Optional realtime runner class for this agent.
         """
-        super().__init__(name, runner)
+        super().__init__(name, runner, realtime_runner_cls)
         self._agent = agent
         self._attach_system_tools()
         self._setup_system_prompt()
@@ -986,19 +1197,32 @@ class PydanticAIModule(Module):
     PydanticAIModule class provides a module for Pydantic AI-based agents.
     """
 
-    def __init__(self, agents: list[PydanticAgent], runner: PydanticAIRunner = None):
+    def __init__(self, agents: list[PydanticAgent], runner: PydanticAIRunner = None, realtime_runner_cls: type[BaseRealtimeRunner] | None = None):
         """
         Initializes a PydanticAIModule instance.
         :param agents: List of agents in the module.
         :param runner: Custom runner associated with the module.
+        :param realtime_runner_cls: Realtime adapter class enabling ``execution.mode: realtime``
+            for this module's agents. Defaults to :class:`PydanticAIRealtimeRunner`; pass a custom
+            class to override. Only the pipeline (in REALTIME mode) ever instantiates it.
         """
         super().__init__()
+        # A tracer is built only when a runner is left to choose, as before: a module given both runners never touches tracing.
+        needs_tracer = runner is None or realtime_runner_cls is None
+        tracer = Trace.get() if needs_tracer and AKConfig.get().trace.enabled else None
         if runner is not None:
             self.runner = runner
-        elif AKConfig.get().trace.enabled:
-            self.runner = Trace.get().pydanticai()
+        elif tracer is not None:
+            self.runner = tracer.pydanticai()
         else:
             self.runner = PydanticAIRunner()
+        # After the text runner: its constructor installs the instrumentation; the realtime method then finds it installed.
+        if realtime_runner_cls is not None:
+            self.realtime_runner_cls = realtime_runner_cls
+        elif tracer is not None and (traced := tracer.pydanticai_realtime()) is not None:
+            self.realtime_runner_cls = traced
+        else:
+            self.realtime_runner_cls = PydanticAIRealtimeRunner
         self.load(agents)
 
     def _wrap(self, agent: PydanticAgent, agents: list[PydanticAgent]) -> BaseAgent:
@@ -1015,7 +1239,9 @@ class PydanticAIModule(Module):
                 "AK registers agents by name immediately, before any run triggers Pydantic AI's "
                 "call-frame name inference."
             )
-        return PydanticAIAgent(agent.name, self.runner, agent)
+        # The realtime runner class is attached unconditionally; only the pipeline (in REALTIME
+        # mode) ever instantiates it, so the framework need not know the execution mode.
+        return PydanticAIAgent(agent.name, self.runner, agent, realtime_runner_cls=self.realtime_runner_cls)
 
     def load(self, agents: list[PydanticAgent]) -> PydanticAIModule:
         """

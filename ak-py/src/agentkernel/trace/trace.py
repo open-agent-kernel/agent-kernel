@@ -153,6 +153,14 @@ class Trace(BaseTrace):
             return self._instance.adk_realtime()
         return None
 
+    def pydanticai_realtime(self) -> type[RealtimeRunner] | None:
+        """
+        Returns the configured provider's traced Pydantic AI realtime runner class, or None when there is none.
+        """
+        if self._instance is not None:
+            return self._instance.pydanticai_realtime()
+        return None
+
     def fetch_spans(self, query: TraceQuery | None = None, **filters) -> list[FetchedSpan]:
         """
         Fetches spans back from the configured tracing provider's cloud, oldest first.

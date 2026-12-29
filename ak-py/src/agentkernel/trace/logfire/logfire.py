@@ -134,6 +134,15 @@ class Logfire(BaseTrace):
             instrumentor.instrument()
         return LogfireADKRealtimeRunner
 
+    def pydanticai_realtime(self) -> type[RealtimeRunner]:
+        """
+        Returns the Logfire Pydantic AI realtime runner class.
+        """
+        from .pydanticai import LogfirePydanticAIRealtimeRunner
+
+        logfire.instrument_pydantic_ai()
+        return LogfirePydanticAIRealtimeRunner
+
     def fetch_spans(self, query: TraceQuery) -> list[FetchedSpan]:
         """
         Fetches spans back from Logfire through the SQL Query API (needs ``LOGFIRE_READ_TOKEN``, resolved

@@ -280,6 +280,15 @@ class CloudWatch(BaseTrace):
             instrumentor.instrument()
         return CloudWatchADKRealtimeRunner
 
+    def pydanticai_realtime(self) -> type[RealtimeRunner]:
+        """
+        Returns the CloudWatch Pydantic AI realtime runner class.
+        """
+        from .pydanticai import CloudWatchPydanticAIRealtimeRunner, CloudWatchPydanticAIRunner
+
+        CloudWatchPydanticAIRunner.instrument()
+        return CloudWatchPydanticAIRealtimeRunner
+
     def fetch_spans(self, query: TraceQuery) -> list[FetchedSpan]:
         """
         Fetches spans back from the aws/spans log group through CloudWatch Logs Insights (needs Transaction Search).

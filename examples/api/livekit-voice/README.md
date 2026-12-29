@@ -53,7 +53,7 @@ session id), and the edge ends the session when the last caller leaves. Nothing 
 two rooms get two separate calls.
 
 The variants show the transports (`openai/in_memory`, `openai/kafka`, `openai/nats`, `openai/sqs`, `google/in_memory`,
-`google/sqs`) and the agent features: the two `handoffs` variants (`openai/handoffs`, `google/handoffs`) show multi-agent
+`google/sqs`, `pydanticai/in_memory`) and the agent features: the two `handoffs` variants (`openai/handoffs`, `google/handoffs`) show multi-agent
 handoffs, with every agent shown as its own participant in the room, and `google/workflow` shows a fixed order of steps
 written as an ADK `Workflow`. The agent that answers first is `livekit.agent` in each variant's `config.yaml`, as
 `slack.agent` is for Slack. Run these commands from the variant you picked, and see its README.
@@ -111,6 +111,7 @@ environment or `pyproject.toml` is needed in this directory.
 The stream carries the caller's own finished lines (`InputTranscript` events) once the SDK's input transcription is on. The edge does not show them; a `LiveKitEdgeAdapter` subclass can, in `deliver_chunk`.
 
 - **Google ADK** (`google/*`): on by default, nothing to do.
+- **Pydantic AI** (`pydanticai/*`): on by default, nothing to do.
 - **OpenAI** (`openai/*`): set `input_audio_transcription` in the session's model settings, for example `model_config={"initial_model_settings": {..., "input_audio_transcription": {"model": "gpt-4o-mini-transcribe"}}}` in `Module.run_options`. Without it no caller line is produced, and nothing fails.
 
 ## How it works

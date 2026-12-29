@@ -360,15 +360,19 @@ class TestCloudWatchCallSpan:
         ("agentkernel.trace.cloudwatch.cloudwatch", "CloudWatch", "CloudWatch", "opentelemetry.exporter.otlp.proto.http.trace_exporter"),
     ],
 )
-def test_each_builtin_provider_returns_its_two_traced_realtime_runner_classes(module, provider, prefix, sdk):
+def test_each_builtin_provider_returns_its_traced_realtime_runner_classes(module, provider, prefix, sdk):
     import importlib
 
     pytest.importorskip(sdk)
     tracer = getattr(importlib.import_module(module), provider)()
-    openai, adk = tracer.openai_realtime(), tracer.adk_realtime()
+    openai, adk, pydanticai = tracer.openai_realtime(), tracer.adk_realtime(), tracer.pydanticai_realtime()
 
-    assert (openai.__name__, adk.__name__) == (f"{prefix}OpenAIRealtimeRunner", f"{prefix}ADKRealtimeRunner")
-    for cls in (openai, adk):
+    assert (openai.__name__, adk.__name__, pydanticai.__name__) == (
+        f"{prefix}OpenAIRealtimeRunner",
+        f"{prefix}ADKRealtimeRunner",
+        f"{prefix}PydanticAIRealtimeRunner",
+    )
+    for cls in (openai, adk, pydanticai):
         assert issubclass(cls, TracedRealtimeRunner) and not cls.__abstractmethods__
         assert cls.SPAN_NAME.startswith("Agent Kernel ") and cls.SPAN_NAME.endswith(" realtime")
 
@@ -384,6 +388,10 @@ class _ADKRealtime(RealtimeRunner):
     pass
 
 
+class _PydanticAIRealtime(RealtimeRunner):
+    pass
+
+
 class _StubTracer(BaseTrace):
     """A bring-your-own tracer that traces realtime calls."""
 
@@ -396,10 +404,13 @@ class _StubTracer(BaseTrace):
     def adk(self):
         return "traced-adk-runner"
 
+    def pydanticai(self):
+        return "traced-pydanticai-runner"
+
     def langgraph(self):
         return None
 
-    crewai = smolagents = pydanticai = maf = claude = langgraph
+    crewai = smolagents = maf = claude = langgraph
 
     def openai_realtime(self):
         return _OpenAIRealtime
@@ -407,12 +418,16 @@ class _StubTracer(BaseTrace):
     def adk_realtime(self):
         return _ADKRealtime
 
+    def pydanticai_realtime(self):
+        return _PydanticAIRealtime
+
 
 class _PlainTracer(_StubTracer):
     """A tracer that predates the realtime methods: it inherits the ``None`` defaults."""
 
     openai_realtime = BaseTrace.openai_realtime
     adk_realtime = BaseTrace.adk_realtime
+    pydanticai_realtime = BaseTrace.pydanticai_realtime
 
 
 def _configure(monkeypatch, *, tracing: bool, mode: ExecutionMode | None, tracer: type[BaseTrace] = _StubTracer):
@@ -435,13 +450,16 @@ def _configure(monkeypatch, *, tracing: bool, mode: ExecutionMode | None, tracer
     return built
 
 
-@pytest.fixture(params=["openai", "adk"])
+@pytest.fixture(params=["openai", "adk", "pydanticai"])
 def module_cls(request):
     from agentkernel.framework.adk.adk import GoogleADKModule, GoogleADKRealtimeRunner, GoogleADKRunner
     from agentkernel.framework.openai.openai import OpenAIModule, OpenAIRealtimeRunner, OpenAIRunner
+    from agentkernel.framework.pydanticai.pydanticai import PydanticAIModule, PydanticAIRealtimeRunner, PydanticAIRunner
 
     if request.param == "openai":
         return OpenAIModule, OpenAIRunner, OpenAIRealtimeRunner, _OpenAIRealtime, "traced-openai-runner"
+    if request.param == "pydanticai":
+        return PydanticAIModule, PydanticAIRunner, PydanticAIRealtimeRunner, _PydanticAIRealtime, "traced-pydanticai-runner"
     return GoogleADKModule, GoogleADKRunner, GoogleADKRealtimeRunner, _ADKRealtime, "traced-adk-runner"
 
 
@@ -516,8 +534,10 @@ class TestModuleSelection:
 
     def test_trace_delegates_and_returns_none_without_an_instance(self):
         assert Trace(None).openai_realtime() is None and Trace(None).adk_realtime() is None
+        assert Trace(None).pydanticai_realtime() is None
         assert Trace(_StubTracer()).openai_realtime() is _OpenAIRealtime
         assert Trace(_StubTracer()).adk_realtime() is _ADKRealtime
+        assert Trace(_StubTracer()).pydanticai_realtime() is _PydanticAIRealtime
 
 
 class TestLogfireCallSpan:
@@ -626,6 +646,61 @@ class TestADKSpansNestUnderTheCallSpan:
         assert call.end_time >= invoke.end_time  # the call span ends last, in disconnect
 
 
+class TestPydanticAISpansNestUnderTheCallSpan:
+    """With Pydantic AI's real session: its spans start inside the task ``connect`` creates while the call span is current."""
+
+    @pytest.mark.asyncio
+    async def test_pydantic_ai_spans_are_descendants_of_the_call_span(self, monkeypatch, otel):
+        from pydantic_ai import Agent as PydanticAgent
+        from pydantic_ai.models.instrumented import InstrumentationSettings
+        from test_pydanticai_realtime import ScriptedRealtimeModel, call_tool, make_agent, say
+
+        from agentkernel.core.runtime import Runtime
+        from agentkernel.core.session.in_memory import InMemorySessionStore
+        from agentkernel.core.tool import SystemToolFactory
+        from agentkernel.framework.pydanticai.pydanticai import PydanticAIRealtimeRunner
+        from agentkernel.realtime.testing import RecordedEvents
+
+        tracer, exporter = otel
+        monkeypatch.setattr(SystemToolFactory, "get_all", staticmethod(lambda agent_name=None: []))
+        monkeypatch.setattr(SystemToolFactory, "get_system_prompt_suffix", staticmethod(lambda agent_name=None: ""))
+        provider = TracerProvider()
+        provider.add_span_processor(SimpleSpanProcessor(exporter))
+        monkeypatch.setattr(PydanticAgent, "_instrument_default", InstrumentationSettings(tracer_provider=provider))
+
+        def lookup_order(order: str) -> str:
+            """Look up an order."""
+            return f"order {order}: shipped"
+
+        class TracedPydanticAI(TracedRealtimeRunner, PydanticAIRealtimeRunner):
+            SPAN_NAME = "Agent Kernel Pydantic AI realtime"
+
+            def _start_call_span(self, session, agent):
+                return OTelRealtimeCallSpan(tracer, self.SPAN_NAME, {"session_id": session.id})
+
+        model = ScriptedRealtimeModel(call_tool("lookup_order", '{"order": "7"}'), say("It has shipped"))
+        with Runtime(InMemorySessionStore()):
+            runner, events = TracedPydanticAI(), RecordedEvents()
+            await runner.connect(Session("call-n"), make_agent(model, [lookup_order]), events)
+            await runner.send_text("where is order 7?")
+            await events.until(RealtimeRunner.Event.DONE)
+            await runner.disconnect()
+
+        spans = _by_name(exporter)
+        call = spans["Agent Kernel Pydantic AI realtime"]
+        invoke = spans["invoke_agent voice"]
+        by_id = {span.context.span_id: span for span in spans.values()}
+        ancestors, span = [], spans["execute_tool lookup_order"]
+        while span.parent is not None:
+            span = by_id[span.parent.span_id]
+            ancestors.append(span.name)
+
+        assert invoke.parent.span_id == call.context.span_id
+        assert ancestors[-2:] == [invoke.name, call.name]
+        assert call.attributes["session_id"] == "call-n"
+        assert call.end_time >= invoke.end_time
+
+
 class _FakeInstrumentor:
     """Stands in for an OpenInference instrumentor: counts installs and reports whether it is installed."""
 
@@ -679,3 +754,39 @@ class TestRealtimeInstallsItsInstrumentor:
         Logfire().openai_realtime()
 
         assert calls == [1]
+
+    @pytest.mark.parametrize(
+        "package, provider, sdk",
+        [
+            ("langfuse", "LangFuse", "langfuse"),
+            ("cloudwatch", "CloudWatch", "opentelemetry.exporter.otlp.proto.http.trace_exporter"),
+        ],
+    )
+    def test_pydanticai_realtime_installs_the_span_processor_once(self, monkeypatch, package, provider, sdk):
+        pytest.importorskip(sdk)
+        import importlib
+
+        runners = importlib.import_module(f"agentkernel.trace.{package}.pydanticai")
+        text_runner = getattr(runners, f"{provider}PydanticAIRunner")
+        installed, instrumented = [], []
+
+        class Provider(TracerProvider):
+            def add_span_processor(self, processor):
+                if isinstance(processor, runners.OpenInferenceSpanProcessor):
+                    installed.append(processor)
+
+        current = Provider()
+        monkeypatch.setattr(runners.trace_api, "get_tracer_provider", lambda: current)
+        monkeypatch.setattr(runners.Agent, "instrument_all", lambda: instrumented.append(1))
+        monkeypatch.setattr(text_runner, "_instrumented_provider", None)
+        tracer = getattr(importlib.import_module(f"agentkernel.trace.{package}.{package}"), provider)()
+
+        tracer.pydanticai_realtime()
+        tracer.pydanticai_realtime()
+        text_runner(None)
+
+        assert len(installed) == 1 and instrumented
+
+        current = Provider()
+        tracer.pydanticai_realtime()
+        assert len(installed) == 2  # another tracer provider needs its own

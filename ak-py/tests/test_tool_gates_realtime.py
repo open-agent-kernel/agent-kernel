@@ -24,6 +24,7 @@ from google.adk.models.base_llm import BaseLlm
 from google.adk.models.base_llm_connection import BaseLlmConnection
 from google.adk.models.llm_response import LlmResponse
 from google.genai import types
+from test_pydanticai_realtime import ScriptedRealtimeModel, call_tool, make_agent, say
 
 from agentkernel import Agent, Runner, Session
 from agentkernel.core.config import AKConfig, _RealtimeConfig
@@ -500,3 +501,81 @@ class TestADKRealtime:
 
         assert ran == ["lookup"]
         assert model.responses() == {"lookup": {"result": "order 7"}, "refund": {"error": REFUND_FOR_READ}}
+
+
+class TestPydanticAIRealtime:
+    @staticmethod
+    def _agent(model, ran: list[str]) -> Agent:
+        def lookup(order_id: str) -> str:
+            """Look an order up."""
+            ran.append("lookup")
+            return f"order {order_id}"
+
+        def refund(order_id: str) -> str:
+            """Refund an order."""
+            ran.append("refund")
+            return f"refunded {order_id}"
+
+        return make_agent(model, [lookup, refund])
+
+    @pytest.mark.asyncio
+    async def test_the_gate_holds_when_the_filter_is_published_after_connect(self, policy):
+        # The pool's order: it opens the native session, and only then publishes the first speaker's filter.
+        ran: list[str] = []
+        order = '{"order_id": "7"}'
+        model = ScriptedRealtimeModel(call_tool("lookup", order), call_tool("refund", order, "c2"), say("I cannot refund it"))
+        with Runtime(InMemorySessionStore()) as runtime:
+            connection = _connection(self._agent(model, ran), runtime)
+            await connection.connect()
+            try:
+                assert "refund" in model.tools  # nothing was known about the caller yet
+                await _speak(connection, BOB)
+                await connection.runner.send_text("refund order 7")
+                await _until(lambda: len(model.tool_results()) == 2)
+            finally:
+                await connection.close()
+
+        assert ran == ["lookup"]
+        assert model.tool_results() == ["order 7", REFUND_FOR_READ]
+
+    @pytest.mark.asyncio
+    async def test_a_tool_the_rooms_filter_denies_is_not_run_and_the_model_is_told(self, policy):
+        ran: list[str] = []
+        order = '{"order_id": "7"}'
+        model = ScriptedRealtimeModel(call_tool("refund", order), say("Done"), call_tool("refund", order, "c2"), say("I cannot refund it"))
+        with Runtime(InMemorySessionStore()) as runtime:
+            connection = _connection(self._agent(model, ran), runtime)
+            await connection.connect()
+            try:
+                await _speak(connection, ALICE)
+                await connection.runner.send_text("refund order 7")
+                await _until(lambda: len(model.steps) == 2)
+                await _speak(connection, BOB)  # joins the room: its level is now the lower of the two
+                await connection.runner.send_text("and again")
+                await _until(lambda: len(model.tool_results()) == 2)
+            finally:
+                await connection.close()
+
+        assert ran == ["refund"]
+        assert model.tool_results() == ["refunded 7", REFUND_FOR_READ]
+
+    @pytest.mark.asyncio
+    async def test_asking_again_and_again_for_a_denied_tool_does_not_end_the_call(self, policy):
+        # A tool hidden from a turn is an unknown tool to the SDK, whose retry limit would end the call at the third ask.
+        ran: list[str] = []
+        calls = [call_tool("refund", '{"order_id": "7"}', f"c{n}") for n in range(5)]
+        model = ScriptedRealtimeModel(*calls, say("I cannot refund it"))
+        with Runtime(InMemorySessionStore()) as runtime:
+            connection = _connection(self._agent(model, ran), runtime)
+            await connection.connect()
+            try:
+                await _speak(connection, BOB)
+                await connection.runner.send_text("refund order 7")
+                await _until(lambda: len(model.tool_results()) == 5)
+                await asyncio.sleep(0.05)
+                assert model.is_open
+            finally:
+                await connection.close()
+
+        assert ran == []
+        assert model.tool_results() == [REFUND_FOR_READ] * 5

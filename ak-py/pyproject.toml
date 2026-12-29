@@ -74,7 +74,8 @@ smolagents = [
     "smolagents>=1.26.0,<2.0.0",
 ]
 pydanticai = [
-    "pydantic-ai-slim~=2.13.0",
+    # ~=2.31.0: the last line whose OpenAI extra accepts openai 2.x, which openai-agents and litellm still need.
+    "pydantic-ai-slim~=2.31.0",
     "openinference-instrumentation-pydantic-ai>=0.1.17,<0.2.0",
 ]
 maf = [

@@ -18,7 +18,7 @@ This guide walks through adding a new observability/tracing provider to Open Age
 
 OAK's tracing system:
 
-1. **`BaseTrace`** (`trace/base.py`) defines the interface — one method per supported framework that returns a traced `Runner` (or `None`), plus two optional, non-abstract methods, `openai_realtime()` and `adk_realtime()` (#928), that return a traced **realtime runner class** (default `None`: a call is not traced). A traced realtime runner subclasses `TracedRealtimeRunner` before the framework's realtime runner and implements `_start_call_span` over a `RealtimeCallSpan` (opened around `connect`, `fail`, `end`); a provider whose backend exports every OpenTelemetry span can use `trace/otel.py`'s `OTelRealtimeCallSpan` and override `_tagged()` for its session tagging, but Langfuse needs its own client's observation because its export filter drops a span with no `gen_ai.*` attribute from a foreign tracer
+1. **`BaseTrace`** (`trace/base.py`) defines the interface — one method per supported framework that returns a traced `Runner` (or `None`), plus three optional, non-abstract methods, `openai_realtime()`, `adk_realtime()` and `pydanticai_realtime()` (#928, #998), that return a traced **realtime runner class** (default `None`: a call is not traced). A traced realtime runner subclasses `TracedRealtimeRunner` before the framework's realtime runner and implements `_start_call_span` over a `RealtimeCallSpan` (opened around `connect`, `fail`, `end`); a provider whose backend exports every OpenTelemetry span can use `trace/otel.py`'s `OTelRealtimeCallSpan` and override `_tagged()` for its session tagging, but Langfuse needs its own client's observation because its export filter drops a span with no `gen_ai.*` attribute from a foreign tracer
 2. **`Trace`** (`trace/trace.py`) is a factory that creates the appropriate trace instance based on `AKConfig.trace.type`
 3. Each **framework Module** checks for a trace runner at initialization — if tracing is enabled, it uses the traced runner instead of the default
 4. Traced runners **extend the base framework runner** and wrap execution with spans/traces
@@ -182,12 +182,12 @@ class <Provider>LangGraphRunner(LangGraphRunner):
 
 Follow the same pattern for CrewAI, Google ADK, Smolagents, Pydantic AI, Microsoft Agent Framework, and Claude Agent SDK runners (see `trace/langfuse/smolagents.py` and `trace/openllmetry/smolagents.py` for reference).
 
-#### Realtime call tracing (optional, OpenAI and ADK)
+#### Realtime call tracing (optional, OpenAI, ADK and Pydantic AI)
 
 A realtime call (`execution.mode: realtime`) runs a native live session, not `Runner.run`, so the runners above never see it. A provider traces calls with one more class per framework and two optional methods on its main class (#928). Skip it and a call is simply untraced, as for a bring-your-own tracer.
 
 ```python
-# ak-py/src/agentkernel/trace/<provider>/openai.py  (and adk.py, with GoogleADKRealtimeRunner)
+# ak-py/src/agentkernel/trace/<provider>/openai.py  (and adk.py, with GoogleADKRealtimeRunner; pydanticai.py, with PydanticAIRealtimeRunner)
 from ..base import RealtimeCallSpan, TracedRealtimeRunner
 from ...framework.openai.openai import OpenAIRealtimeRunner
 
@@ -213,6 +213,7 @@ def openai_realtime(self):
 - `RealtimeCallSpan` has `opened()` (a context manager that starts the span and makes it current, with the session tagging, so the native session's tasks inherit it), `fail(message)` and `end()`. The span outlives the task that opens it, so it cannot be one `with` block.
 - A backend that exports every OpenTelemetry span of the provider it installs (Logfire, OpenLLMetry, CloudWatch) subclasses `trace/otel.py`'s `OTelRealtimeCallSpan` and overrides `_tagged()` for its session tagging. Do not use a plain OTel span where the backend filters spans: Langfuse drops one with no `gen_ai.*` attribute from a foreign tracer (`langfuse/_client/span_filter.py`), so it uses its client's observation with `end_on_exit=False`.
 - The `Module` picks the class when `trace.enabled`, and never over a class the app passed. It attaches the class whatever the execution mode, as it does the default: only the pipeline, in realtime mode, builds it.
+- Pydantic AI's own spans nest under the call span. In `trace/<provider>/pydanticai.py` `Agent` is Pydantic AI's class, so import OAK's as `BaseAgent`. An instrumentation the text runner installs with `add_span_processor` must be installed once per tracer provider, because `pydanticai_realtime()` installs it too.
 - Native spans: ADK's own `invoke_agent` / `execute_tool` nest under the call span; the OpenAI SDK's realtime session creates none, but the OpenInference OpenAI Agents instrumentor (installed by the Langfuse and CloudWatch OpenAI runners) traces `RealtimeSession` itself, so those calls also hold turn, assistant and tool spans. Without the instrumentor an OpenAI call is one span. The instrumentor tags its spans with OpenAI's own session id unless OpenInference's `session.id` context key is already set, which OAK does not set: on Langfuse the call span (AK session id) and the turn spans (OpenAI's) land in two sessions.
 - Hooks run outside the span, as post-hooks run outside a `run()` span.
 
@@ -348,7 +349,7 @@ Create `ak-py/tests/test_trace_<provider>.py`, and add a missing-extra test to `
 - Test that traced runners properly wrap execution with spans
 - Test that errors are recorded in spans
 - Use mocks for the tracing client
-- For realtime call tracing: the provider returns its two classes (non-abstract, `SPAN_NAME` set), and its call span carries the session id as its `run()` span does; `tests/test_trace_realtime.py` holds the generic cases (`TracedRealtimeRunner`, `OTelRealtimeCallSpan` on a local provider, `Module` selection, ADK spans nesting under the call span), so a provider adds only its own tagging and class checks
+- For realtime call tracing: the provider returns its three classes (non-abstract, `SPAN_NAME` set), and its call span carries the session id as its `run()` span does; `tests/test_trace_realtime.py` holds the generic cases (`TracedRealtimeRunner`, `OTelRealtimeCallSpan` on a local provider, `Module` selection, ADK spans nesting under the call span), so a provider adds only its own tagging and class checks
 
 ### 11. Add Documentation
 
@@ -375,14 +376,14 @@ class OpenAIModule(Module):
         self.load(agents)
 ```
 
-This means tracing is **transparent** — users don't change their agent code, they just add `trace` config. `OpenAIModule` and `GoogleADKModule` also pick the tracer's realtime class (`tracer.openai_realtime()` / `adk_realtime()`) when tracing is enabled, asking `Trace.get()` once per module.
+This means tracing is **transparent** — users don't change their agent code, they just add `trace` config. `OpenAIModule`, `GoogleADKModule` and `PydanticAIModule` also pick the tracer's realtime class (`tracer.openai_realtime()` / `adk_realtime()` / `pydanticai_realtime()`) when tracing is enabled, asking `Trace.get()` once per module.
 
 ## Checklist
 
 - [ ] `ak-py/src/agentkernel/trace/<provider>/` directory with `__init__.py` and main class
 - [ ] Traced runners for each framework (OpenAI, LangGraph, CrewAI, ADK, Smolagents, Pydantic AI, Microsoft Agent Framework, Claude Agent SDK)
 - [ ] Optional: `fetch_spans` on the main class and `<provider>/fetch.py` (step 6), with a `TraceFetchContract` subclass where the backend can be faked
-- [ ] Optional: realtime call tracing: `openai_realtime()` / `adk_realtime()` on the main class and a `<Provider>OpenAIRealtimeRunner` / `<Provider>ADKRealtimeRunner` (each a `TracedRealtimeRunner` over a `RealtimeCallSpan`)
+- [ ] Optional: realtime call tracing: `openai_realtime()` / `adk_realtime()` / `pydanticai_realtime()` on the main class and a `<Provider>OpenAIRealtimeRunner` / `<Provider>ADKRealtimeRunner` / `<Provider>PydanticAIRealtimeRunner` (each a `TracedRealtimeRunner` over a `RealtimeCallSpan`)
 - [ ] Registration in `trace/trace.py` factory
 - [ ] Configuration via `type: "<provider>"` in `config.yaml`
 - [ ] Optional dependencies in `pyproject.toml`
