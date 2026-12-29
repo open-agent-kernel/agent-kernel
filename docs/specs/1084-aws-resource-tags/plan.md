@@ -10,7 +10,7 @@
 - [x] Iteration 2: Tag the resources in `common/` and pass `tags` from the authorizer
 - [x] Iteration 3: Tag the serverless modules and their calls
 - [x] Iteration 4: Pass `tags` in the containerized root
-- [ ] Iteration 5: Tests (D4 done; D5 and D6 wait for a person with AWS credentials)
+- [x] Iteration 5: Tests
 - [x] Iteration 6: Sync docs, skills and changelog
 
 Before each iteration's Verify, run `terraform fmt` on that iteration's files and keep only the alignment it gives the added
