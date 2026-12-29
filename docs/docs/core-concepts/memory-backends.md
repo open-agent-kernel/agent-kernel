@@ -105,7 +105,7 @@ A realtime call stores its session **after each finished turn and when it ends n
 - **`in_memory`**: enough for a single process. A restart loses the session owner, hook state and (for Google ADK) the conversation.
 - **A durable store** (`redis`, `valkey`, `dynamodb`, ...): needed when a text chat in another process continues the same session after the call, or when the session must outlive a runner restart.
 - The write runs off the audio loop, so a slower store does not delay audio.
-- OpenAI keeps its conversation inside its own live session. No backend restores it after the call, so a new call on OpenAI starts fresh. Google ADK's conversation is stored with the session, and a new call on the same session id replays it to the model.
+- OpenAI and Pydantic AI keep the conversation inside their own live session. No backend restores it after the call, so a new call on either starts fresh. Google ADK's conversation is stored with the session, and a new call on the same session id replays it to the model.
 
 ## Session memory vs. knowledge bases
 

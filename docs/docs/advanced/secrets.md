@@ -304,6 +304,7 @@ component disabled or not exporting, often with nothing more than a log line.
 | --- | --- |
 | OpenAI guardrails | `OPENAI_API_KEY` |
 | Google ADK realtime runner (Gemini Live): ADK builds its own Gemini client | `GOOGLE_API_KEY` (or the Vertex AI variables) |
+| Pydantic AI realtime runner: the Pydantic AI provider reads it | `OPENAI_API_KEY` or `GOOGLE_API_KEY`, by the realtime model |
 | Langfuse tracing (sending and span fetching) | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` |
 | Logfire tracing (sending) | `LOGFIRE_TOKEN` |
 | OpenLLMetry tracing (sending) | `TRACELOOP_API_KEY`: span fetching resolves it through `SecretManager`, sending does not |

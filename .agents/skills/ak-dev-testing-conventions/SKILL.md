@@ -40,7 +40,7 @@ per-backend assertions written from scratch: `QueueTransportContract` (`pipeline
 `AuthorizerContract` (`identity/authz/testing.py`, #603), `CredentialStoreContract`
 (`identity/credential/testing.py`, #603), `TraceFetchContract` (`trace/testing.py`, for
 tracers that implement `BaseTrace.fetch_spans`), and `RealtimeRunnerContract` (`realtime/testing.py`: the
-`RealtimeRunner.connect` / `disconnect` rules over a fake native session; the OpenAI and ADK realtime test
+`RealtimeRunner.connect` / `disconnect` rules over a fake native session; the OpenAI, ADK and Pydantic AI realtime test
 files subclass it).
 Each ships next to the ABC it constrains, so a bring-your-own backend author can import and subclass
 it out of tree; the one exception is `AgentRegistryContract`, whose ABC lives in `core/registry.py`

@@ -2,10 +2,14 @@ import logging
 from typing import Any
 
 import logfire
+from opentelemetry import trace
 
+from ...core import Agent as BaseAgent
 from ...core import Session
 from ...core.model import AgentReply, AgentRequest
-from ...framework.pydanticai.pydanticai import PydanticAIRunner
+from ...framework.pydanticai.pydanticai import PydanticAIRealtimeRunner, PydanticAIRunner
+from ..base import RealtimeCallSpan, TracedRealtimeRunner
+from ..otel import OTelRealtimeCallSpan
 
 
 class LogfirePydanticAIRunner(PydanticAIRunner):
@@ -32,3 +36,14 @@ class LogfirePydanticAIRunner(PydanticAIRunner):
             span.set_attribute("input", result.prompt)
             span.set_attribute("output", str(result))
         return result
+
+
+class LogfirePydanticAIRealtimeRunner(TracedRealtimeRunner, PydanticAIRealtimeRunner):
+    """
+    The Pydantic AI realtime runner with one Logfire span over each call, tagged with the session id as this provider's ``run()`` span is.
+    """
+
+    SPAN_NAME = "Agent Kernel Pydantic AI realtime"
+
+    def _start_call_span(self, session: Session, agent: BaseAgent) -> RealtimeCallSpan:
+        return OTelRealtimeCallSpan(trace.get_tracer("agentkernel.trace.logfire"), self.SPAN_NAME, {"session_id": session.id})

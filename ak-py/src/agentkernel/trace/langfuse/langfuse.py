@@ -175,6 +175,15 @@ class LangFuse(BaseTrace):
             instrumentor.instrument()
         return LangFuseADKRealtimeRunner
 
+    def pydanticai_realtime(self) -> type[RealtimeRunner]:
+        """
+        Returns the Langfuse Pydantic AI realtime runner class.
+        """
+        from .pydanticai import LangFusePydanticAIRealtimeRunner, LangFusePydanticAIRunner
+
+        LangFusePydanticAIRunner.instrument()
+        return LangFusePydanticAIRealtimeRunner
+
     def fetch_spans(self, query: TraceQuery) -> list[FetchedSpan]:
         """
         Fetches observations back from Langfuse with the same client used for sending.

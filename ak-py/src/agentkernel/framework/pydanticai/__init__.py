@@ -13,4 +13,4 @@ try:
 except importlib.metadata.PackageNotFoundError:
     __version__ = "0.1.0"
 
-from .pydanticai import PydanticAIModule, PydanticAIToolBuilder
+from .pydanticai import PydanticAIModule, PydanticAIRealtimeRunner, PydanticAIToolBuilder

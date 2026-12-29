@@ -1,6 +1,6 @@
 # LiveKit Voice Integration
 
-LiveKit is a realtime voice integration for OpenAI Agents SDK and Google ADK agents. The `LiveKitEdgeAdapter` joins a LiveKit room, sends the user's audio and chat text to the agent, and plays the model's streamed audio and transcript back to the room through Open Agent Kernel's realtime execution pipeline.
+LiveKit is a realtime voice integration for OpenAI Agents SDK, Google ADK and Pydantic AI agents. The `LiveKitEdgeAdapter` joins a LiveKit room, sends the user's audio and chat text to the agent, and plays the model's streamed audio and transcript back to the room through Open Agent Kernel's realtime execution pipeline.
 
 ## Overview
 
@@ -9,7 +9,7 @@ The edge runs in `realtime` execution mode. It works on every queue transport:
 - **`in_memory` (single process)**: the edges, the Agent Runner and the Response Handler run in one process. This is the simplest setup and the recommended first run.
 - **A broker (`kafka`, `nats`, `sqs`)**: the edge (IOHandler process) and the Agent Runner run as two processes that share the queues.
 
-Only OpenAI Agents SDK and Google ADK agents can run in realtime mode. They are the only adapters with a realtime runner (`OpenAIRealtimeRunner`, `GoogleADKRealtimeRunner`). Use a native `RealtimeAgent` for OpenAI, or a live ADK `LlmAgent` for Gemini.
+Only OpenAI Agents SDK, Google ADK and Pydantic AI agents can run in realtime mode. They are the only adapters with a realtime runner (`OpenAIRealtimeRunner`, `GoogleADKRealtimeRunner`, `PydanticAIRealtimeRunner`). Use a native `RealtimeAgent` for OpenAI, a live ADK `LlmAgent` for Gemini, or a Pydantic AI `Agent` with a [realtime model](../frameworks/pydantic-ai.md#realtime-voice).
 
 ## How It Works
 
@@ -26,8 +26,8 @@ For the architecture behind these steps, including multi-agent handoffs, see [Re
 - **Realtime voice**: two-way streaming audio between the room and the model.
 - **Barge-in**: when the user talks over the model, the model's response is cancelled and the edge clears the audio it has buffered.
 - **Caller transcript**: each finished line of the caller reaches the edge as an `InputTranscript` event. The edge does not show it; a `LiveKitEdgeAdapter` subclass can, in `deliver_chunk`.
-- **Tools**: the tools declared on the native agent run through the OpenAI Agents SDK or Google ADK, with the Open Agent Kernel context and system tools available as in other modes.
-- **Multi-agent handoffs**: a supervisor hands the call to a specialist and back with the framework's own handoffs, and every agent appears in the room as its own participant. See [Multi-agent handoffs](#multi-agent-handoffs).
+- **Tools**: the tools declared on the native agent run through the agent's own SDK, with the Open Agent Kernel context and system tools available as in other modes.
+- **Multi-agent handoffs** (OpenAI Agents SDK and Google ADK): a supervisor hands the call to a specialist and back with the framework's own handoffs, and every agent appears in the room as its own participant. See [Multi-agent handoffs](#multi-agent-handoffs).
 
 ## Configuration Steps
 
@@ -159,7 +159,7 @@ latency at the start of each response.
 
 ### Tools and framework context
 
-Declare realtime tools on the native `RealtimeAgent` or ADK `LlmAgent`. The SDK calls them and returns their results. Inside a tool, `ToolContext.get()`, `Session.current()` and `Agent.current()` work as they do in other execution modes: the pool sets them once when the call opens, and the SDK's own tasks inherit them. The session lock is not held while a tool runs, because a call is one long-lived session. Open Agent Kernel system tools (multimodal, sandbox, schedule, knowledge base) and their prompt guidance are attached as in other modes. An ADK `Workflow` root holds no tools of its own, so they attach to its speaking agents, each looked up by its own name for the `agents` allow-lists. A realtime session does not carry the OAK session's `framework_context`: the native tools get no context object (use `ToolContext` to reach the OAK session). The OAK session is stored after each finished turn and again when a call ends normally: with a durable session store (`redis`, `valkey`, `dynamodb`, ...) what the call changed (the session owner, state hooks kept in the non-volatile cache, ADK's conversation) is there for the next load. A call that fails, or a process that dies mid-call, stores nothing more, so it loses at most the turn in progress; a new call on the same session id starts from the last finished turn, and on Google ADK replays that conversation to the model. OpenAI keeps its conversation inside its own live session, so a new call on OpenAI starts fresh and only the OAK-side state is stored.
+Declare realtime tools on the native `RealtimeAgent`, ADK `LlmAgent` or Pydantic AI `Agent`. The SDK calls them and returns their results. Inside a tool, `ToolContext.get()`, `Session.current()` and `Agent.current()` work as they do in other execution modes: the pool sets them once when the call opens, and the SDK's own tasks inherit them. The session lock is not held while a tool runs, because a call is one long-lived session. Open Agent Kernel system tools (multimodal, sandbox, schedule, knowledge base) and their prompt guidance are attached as in other modes. An ADK `Workflow` root holds no tools of its own, so they attach to its speaking agents, each looked up by its own name for the `agents` allow-lists. A realtime session does not carry the OAK session's `framework_context`: the native tools get no context object (use `ToolContext` to reach the OAK session). The OAK session is stored after each finished turn and again when a call ends normally: with a durable session store (`redis`, `valkey`, `dynamodb`, ...) what the call changed (the session owner, state hooks kept in the non-volatile cache, ADK's conversation) is there for the next load. A call that fails, or a process that dies mid-call, stores nothing more, so it loses at most the turn in progress; a new call on the same session id starts from the last finished turn, and on Google ADK replays that conversation to the model. OpenAI and Pydantic AI keep the conversation inside their own live session, so a new call on either starts fresh and only the OAK-side state is stored.
 
 A schedule created during a call (`create_schedule`) works and acts as the caller. When it fires, though, it is a chat request with no caller listening, so a realtime deployment is not the place for it to run: it is not recorded as an occurrence there, and it either opens a native session whose output nobody reads or, with `session_mode: reuse` and a live call on the same session, is sent into that call as text. Deliver scheduled occurrences to a text-mode deployment's queue.
 
@@ -242,7 +242,7 @@ Complete working examples (with In-Memory, Kafka, NATS, and AWS SQS architecture
 ## Limitations
 
 - **OAK hooks** run on a call: typed text through `on_run`, caller audio through `on_stream_input`, and output events through `on_stream_event` (see [Realtime calls](hooks.md#realtime-hooks)). The input guardrail checks typed text only, so caller audio reaches the model unchecked unless a pre-hook turns it into text. The output guardrail does not run on a streamed reply. Use native SDK live features where supported.
-- **Human approval** has no decision path in this LiveKit edge. Approval-requiring OpenAI tools and ADK confirmation requests fail the connection clearly.
+- **Human approval** has no decision path in this LiveKit edge. Approval-requiring OpenAI tools and ADK confirmation requests fail the connection clearly, and a Pydantic AI agent with an approval-requiring tool gets no session.
 - **No session lock around tools.** The SDK runs the tools; OAK sets the tool context when the call opens but does not hold the session lock while a tool runs.
 - **One room per edge**: each `LiveKitEdgeAdapter` joins one room, and the room uses one OAK session. Everyone in the room shares that conversation: the model hears one audio stream and cannot tell speakers apart. Give each caller their own room for a private call.
 - **A webhook is required**: LiveKit must reach the IOHandler process. On a laptop, expose it with a tunnel, as for Slack.

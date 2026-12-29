@@ -212,6 +212,17 @@ class OpenLLMetry(BaseTrace):
 
         return OpenLLMetryADKRealtimeRunner
 
+    def pydanticai_realtime(self) -> type[RealtimeRunner]:
+        """
+        Returns the OpenLLMetry Pydantic AI realtime runner class.
+        """
+        from pydantic_ai import Agent
+
+        from .pydanticai import OpenLLMetryPydanticAIRealtimeRunner
+
+        Agent.instrument_all()
+        return OpenLLMetryPydanticAIRealtimeRunner
+
     def fetch_spans(self, query: TraceQuery) -> list[FetchedSpan]:
         """
         Fetches spans back from Traceloop through the warehouse REST API (same ``TRACELOOP_API_KEY``, resolved

@@ -68,7 +68,8 @@ uv add "agentkernel[pydanticai]"
 ```
 
 `agentkernel[pydanticai]` installs the provider-agnostic `pydantic-ai-slim` core only. Also install
-the provider you intend to use, e.g. `uv add "pydantic-ai-slim[openai]"`.
+the provider you intend to use, e.g. `uv add "pydantic-ai-slim[openai]"`. For
+[realtime voice calls](./frameworks/pydantic-ai.md#realtime-voice), install the provider's live client instead: `pydantic-ai-slim[openai-realtime]` or `pydantic-ai-slim[google-realtime]`.
 
 ### Microsoft Agent Framework
 

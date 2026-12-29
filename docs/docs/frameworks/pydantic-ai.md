@@ -291,6 +291,29 @@ while a decision is outstanding.
 
 See [Human in the Loop](../advanced/human-in-the-loop.md).
 
+## Realtime voice
+
+With `execution.mode: realtime`, a Pydantic AI agent runs a live conversation through the SDK's own `agent.realtime(model).session()`. The SDK runs the tools; Open Agent Kernel carries the audio. `Module.run_options(agent, model=...)` names the live model, and is required: the agent's own `model` serves text requests. OAK hooks run on the call; see [Realtime calls](../integrations/hooks.md#realtime-hooks) for what they can and cannot do. The OAK session is stored when a call ends normally, and with `trace.enabled` a call is one trace span tagged with the session id, with Pydantic AI's own spans nested under it (see [Realtime Calls](../advanced/traceability.md#realtime-calls)). See [LiveKit Voice](../integrations/livekit.md).
+
+As for text, install the provider you use, here with its `-realtime` extra, and set its key (`OPENAI_API_KEY` or `GOOGLE_API_KEY`):
+
+```bash
+uv add "agentkernel[pydanticai,livekit,api]"
+uv add "pydantic-ai-slim[openai-realtime]"       # or [google-realtime]
+uv add python-multipart                          # the REST API needs it
+```
+
+```python
+PydanticAIModule([agent]).run_options(agent, model="openai:gpt-realtime")
+# or: model="google:gemini-3.1-flash-live-preview"
+```
+
+- **Run options**: a call takes `model`, `model_settings`, `instructions`, `toolsets`, `capabilities`, `usage_limits` and `metadata`. Any other option is rejected.
+- **One agent** speaks for the whole call: a realtime session has no handoffs.
+- **A tool that needs approval** is rejected when the call starts.
+- **A tool that raises** ends the call. So does a tool that passes its retry limit (`ModelRetry` or invalid arguments again and again), and a model that keeps calling a tool that does not exist. Return an error message from the tool when the call should go on.
+- **A new call starts fresh**: the conversation is not replayed.
+
 ## Features
 
 - ✅ Function calling
@@ -301,6 +324,7 @@ See [Human in the Loop](../advanced/human-in-the-loop.md).
 - ✅ Session management (message history persisted per session)
 - ✅ Framework-agnostic tool binding
 - ✅ Native multi-provider support (`FallbackModel` for failover)
+- ✅ [Realtime voice](#realtime-voice) on OpenAI and Gemini live models
 
 ## Example
 

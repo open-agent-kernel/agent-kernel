@@ -3,10 +3,12 @@ from typing import Any
 
 from pydantic_ai import Agent
 
+from ...core import Agent as BaseAgent
 from ...core import Session
 from ...core.model import AgentReply, AgentRequest
-from ...framework.pydanticai.pydanticai import PydanticAIRunner
-from .openllmetry import TraceloopContext
+from ...framework.pydanticai.pydanticai import PydanticAIRealtimeRunner, PydanticAIRunner
+from ..base import RealtimeCallSpan, TracedRealtimeRunner
+from .openllmetry import OpenLLMetryRealtimeCallSpan, TraceloopContext
 
 
 class OpenLLMetryPydanticAIRunner(PydanticAIRunner):
@@ -32,3 +34,14 @@ class OpenLLMetryPydanticAIRunner(PydanticAIRunner):
         with TraceloopContext(app_name="AgentKernel Pydantic AI", association_properties={"session_id": session.id}):
             result = await super().run(agent, session, requests)
         return result
+
+
+class OpenLLMetryPydanticAIRealtimeRunner(TracedRealtimeRunner, PydanticAIRealtimeRunner):
+    """
+    The Pydantic AI realtime runner with one OpenLLMetry span over each call, tagged with the session id as this provider's ``run()`` span is.
+    """
+
+    SPAN_NAME = "Agent Kernel Pydantic AI realtime"
+
+    def _start_call_span(self, session: Session, agent: BaseAgent) -> RealtimeCallSpan:
+        return OpenLLMetryRealtimeCallSpan(self.SPAN_NAME, session.id)

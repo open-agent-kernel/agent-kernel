@@ -8,7 +8,7 @@ slug: /
 **The Operating System for Scalable & Compliant Enterprise AI Agents.**
 
 :::tip What's new
-Policy engines for authorization (Casbin, OpenFGA, AuthZEN) and token exchange for downstream calls are the latest additions.
+Realtime voice calls for Pydantic AI agents and policy engines for authorization (Casbin, OpenFGA, AuthZEN) are the latest additions.
 [See everything that is new](./whats-new.md).
 :::
 
@@ -68,7 +68,7 @@ OAK provides pre-built execution capabilities:
   - Instagram
   - Gmail
   - Microsoft Teams
-  - [LiveKit](./integrations/livekit.md) realtime voice for OpenAI Agents SDK and Google ADK agents
+  - [LiveKit](./integrations/livekit.md) realtime voice for OpenAI Agents SDK, Google ADK and Pydantic AI agents
 - **Multi-Cloud Serverless Deployment** for scalable production
   - AWS Lambda
   - Azure Functions
