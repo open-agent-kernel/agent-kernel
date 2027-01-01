@@ -148,6 +148,14 @@ the context variables, so `Session.current()` resolves inside a step callback.
 Reserved (raise `ValueError` at declaration): `task`, `reset`, `additional_args`, `stream` and
 `return_full_result` (the last two change the return type the adapter maps).
 
+## Async tools
+
+smolagents calls tools synchronously, so `SmolagentsToolBuilder.bind` runs an `async def` tool to completion for it.
+In a run of a `ToolCallingAgent` the tool runs on the event loop the run was started on. Called from the code a
+`CodeAgent` writes, which smolagents runs on a thread of its own, or outside an OAK run, it runs on a loop of its own:
+do not share an object that belongs to one loop, such as an open HTTP client, with such a tool. The sandbox
+`run_code` system tool is async and works on both kinds of agent.
+
 ## Human in the loop
 
 This adapter **cannot pause**, and reports it rather than pretending: its runner leaves

@@ -1,3 +1,6 @@
+import asyncio
+import contextlib
+import contextvars
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -621,6 +624,36 @@ class TestSmolagentsRunnerStreaming:
         assert native.seen_stream_outputs is has_generate_stream
         assert native.calls[0][1]["stream"] is True
         assert native.stream_outputs is False  # restored after the run
+
+    @pytest.mark.asyncio
+    async def test_a_stream_closed_by_another_task_still_ends_the_native_run(self):
+        """A client that leaves has its stream closed from another task, where resetting a context variable raises."""
+        ended = []
+
+        class _Native(_StreamingNativeSmolagent):
+            def run(self, task, **kwargs):
+                try:
+                    yield from super().run(task, **kwargs)
+                finally:
+                    ended.append(True)
+
+        native = _Native([FinalAnswerStep(output="ok")])
+        native.model = type("_Model", (), {"generate_stream": None})()
+        runner = SmolagentsRunner()
+        agent = _mock_agent()
+        agent.agent = native
+
+        async def close(stream):
+            with contextlib.suppress(ValueError):  # raised by the reset itself, once everything else is done
+                await stream.aclose()
+
+        with patch.object(runner, "_hydrate_memory"):
+            stream = runner.stream(agent, Session("s"), [AgentRequestText(prompt="hi")])
+            await anext(stream)
+            await asyncio.create_task(close(stream), context=contextvars.Context())
+
+        assert ended == [True]
+        assert native.stream_outputs is False
 
     @pytest.mark.asyncio
     async def test_stream_completes_when_framework_context_write_back_fails(self):

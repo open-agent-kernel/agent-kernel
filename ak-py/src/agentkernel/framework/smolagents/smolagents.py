@@ -5,7 +5,7 @@ import inspect
 import json
 import logging
 from collections.abc import AsyncGenerator, Callable, Mapping
-from typing import Any, ClassVar
+from typing import Any, ClassVar, get_type_hints
 from uuid import uuid4
 
 from smolagents import (
@@ -38,6 +38,10 @@ from ...core.util.error_util import user_facing_error_message
 from ...trace import Trace
 
 FRAMEWORK = "smolagents"
+
+_RUN_LOOP: contextvars.ContextVar[asyncio.AbstractEventLoop | None] = contextvars.ContextVar("ak_smolagents_run_loop", default=None)
+"""The event loop a run was started on. smolagents runs on a worker thread, which copies this context, so an async tool finds it.
+The threads smolagents starts itself do not copy it: a tool called from the code of a `CodeAgent` finds none."""
 _log = logging.getLogger("ak.smolagents.runner")
 SmolagentsSupportedAgent = MultiStepAgent | CodeAgent | ToolCallingAgent
 
@@ -389,6 +393,7 @@ class SmolagentsRunner(Runner):
         :return: The result of the agent execution.
         """
         context: ToolContext | None = None
+        loop_token = _RUN_LOOP.set(asyncio.get_running_loop())
         prompt = ""
         try:
             context = ToolContext(Runtime.current(), agent, session, requests).set()
@@ -434,6 +439,7 @@ class SmolagentsRunner(Runner):
         finally:
             if context is not None:
                 context.reset()
+            _RUN_LOOP.reset(loop_token)
 
     async def stream(self, agent: Any, session: Session, requests: list[AgentRequest]) -> AsyncGenerator[StreamEvent, None]:
         """
@@ -453,6 +459,7 @@ class SmolagentsRunner(Runner):
         context: ToolContext | None = None
         generator: Any = None
         previous_stream_outputs: Any = None
+        loop_token = _RUN_LOOP.set(asyncio.get_running_loop())
         try:
             context = ToolContext(Runtime.current(), agent, session, requests).set()
             prompt, invalid = self._prompt(requests)
@@ -522,6 +529,8 @@ class SmolagentsRunner(Runner):
                 agent.agent.stream_outputs = previous_stream_outputs
             if context is not None:
                 context.reset()
+            # Last: closed from another task (a client that left), a reset raises, and nothing above may be skipped.
+            _RUN_LOOP.reset(loop_token)
 
 
 class SmolagentsToolGate:
@@ -894,6 +903,23 @@ class SmolagentsToolBuilder(ToolBuilder):
     using the smolagents tool helper.
     """
 
+    @staticmethod
+    def _run_to_completion(coroutine: Any) -> Any:
+        """
+        Runs the coroutine of an async tool to completion and returns its result. smolagents calls a tool from a
+        worker thread, so the coroutine runs on the event loop the run was started on when `_RUN_LOOP` names one
+        (resources bound to that loop keep working), and on a fresh loop otherwise.
+
+        :param coroutine: The coroutine the async tool function returned.
+        """
+        loop = _RUN_LOOP.get()
+        if loop is not None and loop.is_running():
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                return asyncio.run_coroutine_threadsafe(coroutine, loop).result()
+        return asyncio.run(coroutine)
+
     @classmethod
     def _wrap(cls, func: Callable) -> Callable:
         """
@@ -912,9 +938,26 @@ class SmolagentsToolBuilder(ToolBuilder):
             if args_lines:
                 doc += "\n\nArgs:\n" + "\n".join(args_lines)
 
-        @functools.wraps(func)
-        def wrapper(*args, **kwargs):
-            return func(*args, **kwargs)
+        if inspect.iscoroutinefunction(func):
+
+            def wrapper(*args, **kwargs):
+                return cls._run_to_completion(func(*args, **kwargs))
+
+            # smolagents' `tool` reads the source of what `__wrapped__` leads to and accepts only a plain `def`, so the
+            # link to the `async def` is cut (and `wraps` is not used as a decorator, which `tool` warns about); the
+            # signature it carried is kept.
+            functools.update_wrapper(wrapper, func)
+            del wrapper.__wrapped__
+            wrapper.__signature__ = inspect.signature(func)
+            # Annotations kept as strings (`from __future__ import annotations`) name things in the tool's own module,
+            # which smolagents finds through that link, so they are resolved here.
+            wrapper.__annotations__ = get_type_hints(func)
+
+        else:
+
+            @functools.wraps(func)
+            def wrapper(*args, **kwargs):
+                return func(*args, **kwargs)
 
         wrapper.__doc__ = doc
         return wrapper
