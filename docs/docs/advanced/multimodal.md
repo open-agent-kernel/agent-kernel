@@ -52,6 +52,17 @@ Attachments that are left on the request list are **not** removed by `Multimodal
 
 With [Conversation Thread Support](/docs/advanced/threads) enabled, `ConversationThreadManager.store_attachments` classifies through the same `AttachmentSource`, so every form above behaves identically. It adds one thing: each attachment gets a store record and an `attachment_id` so the thread's history is uniform. Base64 is saved as bytes; a remote reference is saved as a `url` with no bytes, and its request still travels on for the adapter to resolve.
 
+## Which Frameworks Take Attachments
+
+`MultimodalPreHook` turns each attachment into a text description, so every framework sees text when multimodal is on. The pre-hook leaves some attachments on the request (a URL, a `data:` URI with no `;base64` marker, or any attachment when multimodal is off). What the adapter does with those depends on the framework:
+
+| Framework | Attachment left on the request |
+|---|---|
+| OpenAI Agents SDK, Google ADK, Microsoft Agent Framework, Pydantic AI, Claude Agent SDK | Passed to the model natively |
+| LangGraph, CrewAI, smolagents | Not supported. The runner answers `Sorry. ... unable to handle content other than text at the moment` instead of running the agent |
+
+That answer is the same on `run()` and `stream()`. On `stream()` it arrives as one message (`message_start`, `text_delta`, `message_end`), so a streaming client never gets an empty stream. It is a normal reply, not an error event: to serve attachments on these three frameworks, keep `multimodal.enabled: true` so the agent receives their descriptions.
+
 ## Enabling Multimodal Support
 
 ### Environment Variables

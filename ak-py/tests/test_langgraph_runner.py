@@ -25,6 +25,8 @@ from agentkernel.core.model import (
     AgentPausedReplyAny,
     AgentReplyAny,
     AgentReplyText,
+    AgentRequestFile,
+    AgentRequestImage,
     AgentRequestText,
     AgentResumeRequestAny,
     ResumeDecision,
@@ -234,6 +236,51 @@ async def _collect(events):
     requests = [AgentRequestText(prompt="hi")]
     agent = _mock_stream_agent(events, {})
     return [event async for event in runner.stream(agent, session, requests)]
+
+
+class TestLangGraphRunnerUnsupportedContent:
+    """A request the runner cannot serve gets the same reply on `run()` and `stream()`."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "attachment",
+        [
+            AgentRequestFile(file_data="data:text/plain;base64,aGk=", name="note.txt"),
+            AgentRequestImage(image_data="aGk=", name="dot.png", mime_type="image/png"),
+        ],
+    )
+    async def test_stream_emits_the_reply_run_returns_for_an_attachment(self, attachment):
+        runner = LangGraphRunner()
+        requests = [AgentRequestText(prompt="describe it"), attachment]
+        agent = _mock_stream_agent([], {})
+        agent.agent.ainvoke = AsyncMock()
+        agent.agent.astream_events = MagicMock()
+
+        reply = await runner.run(agent, Session("s"), requests)
+        events = [event async for event in runner.stream(agent, Session("s"), requests)]
+
+        assert "unable to handle content other than text" in reply.response
+        assert [event.type for event in events] == ["message_start", "text_delta", "message_end"]
+        assert events[1].content == reply.response
+        assert events[0].message_id == events[1].message_id == events[2].message_id
+        agent.agent.ainvoke.assert_not_called()
+        agent.agent.astream_events.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_stream_emits_the_reply_run_returns_for_an_empty_prompt(self):
+        runner = LangGraphRunner()
+        requests = [AgentRequestText(prompt="  ")]
+        agent = _mock_stream_agent([], {})
+        agent.agent.ainvoke = AsyncMock()
+        agent.agent.astream_events = MagicMock()
+
+        reply = await runner.run(agent, Session("s"), requests)
+        events = [event async for event in runner.stream(agent, Session("s"), requests)]
+
+        assert [event.type for event in events] == ["message_start", "text_delta", "message_end"]
+        assert events[1].content == reply.response == "Sorry. No valid text prompt found in the requests"
+        agent.agent.ainvoke.assert_not_called()
+        agent.agent.astream_events.assert_not_called()
 
 
 class TestLangGraphRunnerStreamEvents:

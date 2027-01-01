@@ -599,6 +599,24 @@ class LangGraphRunner(BaseRunner):
                 return prompt, False
         return prompt, True
 
+    @staticmethod
+    def _rejection(prompt: str, is_valid: bool) -> AgentReplyText | None:
+        """
+        The reply for a request this runner cannot serve, shared by `run()` and `stream()`.
+
+        :param prompt: The text prompt extracted from the requests.
+        :param is_valid: False when the requests hold content other than text.
+        :return: The reply to give instead of running the graph, or None when the graph can run.
+        """
+        if not is_valid:
+            return AgentReplyText(
+                response="Sorry. Agent kernel LangGraph runner is unable to handle content other than text at the moment",
+                prompt=prompt,
+            )
+        if prompt.strip() == "":
+            return AgentReplyText(response="Sorry. No valid text prompt found in the requests")
+        return None
+
     def _session_config(self, agent: Any, session: Session) -> dict:
         """
         The RunnableConfig addressing this session's thread, with AK's checkpointer attached.
@@ -677,14 +695,9 @@ class LangGraphRunner(BaseRunner):
             context = ToolContext(Runtime.current(), agent, session, requests).set()
             prompt, is_valid = self._process_requests(requests)
 
-            if not is_valid:
-                return AgentReplyText(
-                    response="Sorry. Agent kernel LangGraph runner is unable to handle content other than text at the moment",
-                    prompt=prompt,
-                )
-
-            if prompt.strip() == "":
-                return AgentReplyText(response="Sorry. No valid text prompt found in the requests")
+            rejected = self._rejection(prompt, is_valid)
+            if rejected is not None:
+                return rejected
 
             # Resolved once per run: the static options with a declared factory's result merged over them.
             options = await agent.resolve_run_options(session, requests)
@@ -898,10 +911,13 @@ class LangGraphRunner(BaseRunner):
             context = ToolContext(Runtime.current(), agent, session, requests).set()
             prompt, is_valid = self._process_requests(requests)
 
-            if not is_valid:
-                return
-
-            if prompt.strip() == "":
+            rejected = self._rejection(prompt, is_valid)
+            if rejected is not None:
+                # The same reply `run()` gives, as one message, so a stream never ends with no event at all.
+                message_id = uuid4().hex
+                yield MessageStart(message_id=message_id)
+                yield TextDelta(message_id=message_id, content=rejected.response)
+                yield MessageEnd(message_id=message_id)
                 return
 
             # Resolved once per run: the static options with a declared factory's result merged over them.
