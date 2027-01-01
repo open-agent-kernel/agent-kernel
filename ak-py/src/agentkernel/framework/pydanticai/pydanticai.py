@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import copy
 import json
 import logging
@@ -48,6 +49,7 @@ from ...core.model import (
     AgentRequestText,
     ResumeDecision,
 )
+from ...core.multimodal.source import AttachmentSource
 from ...core.paused_run import PausedRun, PausedRunState
 from ...core.util.error_util import user_facing_error_message
 from ...trace import Trace
@@ -172,6 +174,30 @@ class PydanticAIRunner(BaseRunner):
         return session.get(FRAMEWORK) or session.set(FRAMEWORK, PydanticAISession())
 
     @staticmethod
+    def _binary_content(source: str, mime_type: str | None, kind: str) -> BinaryContent:
+        """
+        Decodes an attachment given as bare base64 or as a `data:<mime>;base64,<payload>` URI.
+        :param source: The base64 text, or the `data:` URI.
+        :param mime_type: The request's own media type, used when the source names none.
+        :param kind: What the attachment is ("image" or "file"), for the error messages.
+        :return: The decoded bytes, with the media type the URI names, else `mime_type`.
+        :raises ValueError: If the source carries no bytes, no media type, or anything but valid base64.
+        """
+        resolved = AttachmentSource.resolve(source, mime_type, "")
+        if resolved is None:
+            raise ValueError(f"no {kind} input provided")
+        data, media_type, is_base64 = resolved
+        if not is_base64:
+            raise ValueError(f"a data: URI for {kind} input must be base64 encoded, as data:<mime>;base64,<payload>")
+        if not media_type:
+            raise ValueError(f"mime_type is missing for {kind} input, either in the base64 or explicitly")
+        try:
+            # Base64 may arrive wrapped over several lines; any other character outside the alphabet is an error.
+            return BinaryContent(data=base64.b64decode("".join(data.split()), validate=True), media_type=media_type)
+        except binascii.Error as e:
+            raise ValueError(f"{kind} input is not valid base64: {e}") from e
+
+    @staticmethod
     def _process_requests(requests: list[AgentRequest]) -> tuple[str, list[UserContent]]:
         """
         Process requests and extract prompt text and Pydantic AI multi-modal content.
@@ -197,9 +223,7 @@ class PydanticAIRunner(BaseRunner):
                 if req.image_data.startswith(("http://", "https://", "s3://")):
                     content.append(ImageUrl(url=req.image_data))
                 else:
-                    if not req.mime_type:
-                        raise ValueError("mime_type is missing for image input, either in the base64 or explicitly")
-                    content.append(BinaryContent(data=base64.b64decode(req.image_data), media_type=req.mime_type))
+                    content.append(PydanticAIRunner._binary_content(req.image_data, req.mime_type, "image"))
 
             elif isinstance(req, AgentRequestFile):
                 if not req.file_data:
@@ -208,9 +232,7 @@ class PydanticAIRunner(BaseRunner):
                 if req.file_data.startswith(("http://", "https://", "s3://")):
                     content.append(DocumentUrl(url=req.file_data))
                 else:
-                    if not req.mime_type:
-                        raise ValueError("mime_type is missing for file input, either in the base64 or explicitly")
-                    content.append(BinaryContent(data=base64.b64decode(req.file_data), media_type=req.mime_type))
+                    content.append(PydanticAIRunner._binary_content(req.file_data, req.mime_type, "file"))
 
         return prompt, content
 

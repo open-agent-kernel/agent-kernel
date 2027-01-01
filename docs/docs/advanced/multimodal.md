@@ -95,6 +95,11 @@ model, not for OAK. If that model cannot fetch the address, the app should send 
 as base64 instead — it is stored and described locally, so it does not depend on the provider fetching
 anything.
 
+On the Pydantic AI adapter a base64 `data:` URI sent with the pre-hook off is decoded without its header
+and the URI's media type wins over `mime_type`, as on the other adapters. A `data:` URI that is not base64
+(`data:text/plain,hello`) or whose payload is not valid base64 is refused with an error rather than
+forwarded.
+
 A `data:` URI with an empty payload (`data:image/png;base64,`) is dropped rather than forwarded, since
 there are no bytes to describe and nothing for an adapter to fetch. Scheme and media-type matching is
 case-insensitive.

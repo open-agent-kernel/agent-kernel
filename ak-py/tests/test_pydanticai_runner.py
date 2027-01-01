@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import logging
 from contextlib import asynccontextmanager
 from unittest import mock
@@ -6,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pydantic import BaseModel
-from pydantic_ai import Agent, FunctionToolset, RunContext
+from pydantic_ai import Agent, BinaryContent, FunctionToolset, RunContext
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
     FunctionToolResultEvent,
@@ -34,6 +35,8 @@ from agentkernel.core.model import (
     AgentPausedReplyAny,
     AgentReplyAny,
     AgentReplyText,
+    AgentRequestFile,
+    AgentRequestImage,
     AgentRequestText,
     AgentResumeRequestAny,
     ResumeDecision,
@@ -1528,3 +1531,55 @@ class TestAnOrdinaryTurnWhileAPauseIsPending:
         reply = await runner.run(g.agent, session, [AgentRequestText(prompt="hi")])
 
         assert isinstance(reply, AgentPausedReplyAny)
+
+
+class TestAttachments:
+    """A file or image sent as a `data:` URI reaches the model as the original bytes, with the URI's media type."""
+
+    PAYLOAD = b"%PDF-1.4\n\x00\xff\xfe binary"
+
+    @classmethod
+    def _content(cls, request):
+        _, content = PydanticAIRunner._process_requests([request])
+        [item] = content
+        assert isinstance(item, BinaryContent)
+        return item
+
+    def test_a_file_data_uri_is_delivered_byte_exact(self):
+        uri = "data:application/pdf;base64," + base64.b64encode(self.PAYLOAD).decode()
+
+        for mime_type in (None, "application/pdf"):
+            item = self._content(AgentRequestFile(name="a.pdf", file_data=uri, mime_type=mime_type))
+            assert (item.data, item.media_type) == (self.PAYLOAD, "application/pdf")
+
+    def test_an_image_data_uri_is_delivered_byte_exact_with_the_uri_type(self):
+        uri = "data:image/png;base64," + base64.b64encode(self.PAYLOAD).decode()
+
+        item = self._content(AgentRequestImage(name="a.png", image_data=uri, mime_type="image/jpeg"))
+
+        assert (item.data, item.media_type) == (self.PAYLOAD, "image/png")
+
+    def test_bare_base64_with_a_mime_type_is_unchanged(self):
+        item = self._content(AgentRequestFile(name="a.pdf", file_data=base64.b64encode(self.PAYLOAD).decode(), mime_type="application/pdf"))
+
+        assert (item.data, item.media_type) == (self.PAYLOAD, "application/pdf")
+
+    def test_base64_wrapped_over_lines_is_decoded(self):
+        text = base64.b64encode(self.PAYLOAD).decode()
+
+        item = self._content(AgentRequestFile(name="a.pdf", file_data=f"{text[:8]}\r\n{text[8:]}", mime_type="application/pdf"))
+
+        assert item.data == self.PAYLOAD
+
+    @pytest.mark.parametrize(
+        ("source", "mime_type", "error"),
+        [
+            ("data:application/pdf;base64,@@@", None, "not valid base64"),
+            ("data:text/plain,hello", None, "must be base64 encoded"),
+            ("data:application/pdf;base64,", None, "no file input provided"),
+            ("aGVsbG8=", None, "mime_type is missing"),
+        ],
+    )
+    def test_input_it_cannot_decode_is_an_error_not_a_corrupted_attachment(self, source, mime_type, error):
+        with pytest.raises(ValueError, match=error):
+            PydanticAIRunner._process_requests([AgentRequestFile(name="a.pdf", file_data=source, mime_type=mime_type)])
